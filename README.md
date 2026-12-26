@@ -1,27 +1,77 @@
 # Kaho (कaho) — Hinglish Voice Typing
 
-Kaho is a local, offline-first Hinglish (Hindi + English) voice typing app for the desktop:
-hold a global push-to-talk key, speak, release, and get casual Roman-script text at the active
-cursor. Built with Tauri v2 + Rust and local Whisper inference.
+Kaho is a local, offline-first Hinglish (Hindi + English) voice typing app for the Windows
+desktop: hold a global push-to-talk key, speak, release, and get casual Roman-script text at
+the active cursor. Built with Tauri v2 + Rust and local Whisper inference.
+
+The name **कaho** mixes Devanagari `क` with Latin `aho` — the same Hinglish approach the app
+uses for your dictation.
 
 ## Status
 
 - **Phase 0a — accuracy lab: done.** 41 self-recorded phrases, 8 configs, decision gate recorded
-  in `plan.md` §5.3. Default model is now the Hinglish fine-tune `apex-hinglish-q8_0`
+  in `plan.md` §5.3. Default model is the Hinglish fine-tune `apex-hinglish-q8_0`
   (Roman output directly, 27.5% WER / 18.2% CER, p50 ~0.41 s on the RTX 2050, ~941 MB RSS,
   0/3 silence hallucinations); `large-v3-turbo-q8_0` + converter (31.4% WER / 19.7% CER)
   remains available as a fallback.
 - **Phase 1 — Roman converter: done.** Three-layer converter (`crates/core/src/transliterate/`)
   with seed dictionaries and tests.
 - **Phase 2 — headless core: done.** Audio capture (`Recorder`), Silero VAD gate, whisper-rs
-  engine wrapper, verified model downloader, sanitiser, state machine, undo history, and the
-  `hinglish-bench pipeline` command (record → VAD → STT → convert → sanitise → print).
-- **Phase 3 — Tauri shell: first working version.** Settings window, non-focusable pill,
-  tray (Settings / Quit), single-instance, push-to-talk (`Right Ctrl` by default, or a combo
-  such as `Ctrl+Alt+Space`), cancel (`Ctrl+Alt+Esc`) and undo (`Ctrl+Alt+Z`) shortcuts,
-  AppManifest ACL + per-window capabilities, strict CSP, worker thread, direct typing via
-  enigo with blocklist / UIPI pre-check / modifier wait, hardened clipboard fallback, model
-  manager, word bank, settings persistence, scratchpad.
+  engine wrapper, verified model downloader, sanitiser, state machine, undo history, word bank,
+  and the `hinglish-bench pipeline` command (record → VAD → STT → convert → sanitise → print).
+- **Phase 3/4/5 — working desktop app.** Kaho metallic UI + TR icon, settings window,
+  non-focusable click-through pill with metallic wave, tray (Settings / Quit), single-instance,
+  single-key push-to-talk (`Right Ctrl` default) + combo fallback, cancel (`Ctrl+Alt+Esc`) and
+  undo (`Ctrl+Alt+Z`) shortcuts, AppManifest ACL + per-window capabilities, strict CSP, worker
+  thread, direct typing via enigo with blocklist / UIPI pre-check / modifier wait, Notepad
+  `WM_CHAR` path, hardened clipboard fallback, model manager, word bank, warm microphone,
+  settings persistence, scratchpad.
+- **Phase 6 — hardening/packaging: in progress.** Installer/signing, leak protocol, quit-path
+  cleanup, `cargo audit`, held-out accuracy set and cross-platform smoke tests remain.
+
+## What works today
+
+- **Kaho UI** — 3D metallic theme using `#000000` background, `#1B1B1B` panels and `#E1E1E1`
+  silver text/accents. Settings window uses a responsive two-column layout; the pill has a
+  transparent rounded window, a metallic status dot and an animated metallic wave visualizer.
+- **App icon** — the TR monogram, processed to a transparent rounded square and generated for
+  Windows `.ico`, macOS `.icns`, PNGs, Store/Square logos and Android/iOS.
+- **Push-to-talk** — hold **Right Ctrl** (default), or choose Right Alt, F8, F9 or
+  Ctrl+Alt+Space in Settings. Single keys are polled with `GetAsyncKeyState` (Windows
+  `RegisterHotKey` cannot register a modifier alone) and are not consumed.
+- **Local Whisper** — default `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman
+  Hinglish output, correct English spellings); `large-v3-turbo-q8_0` + converter is selectable.
+- **Warm microphone** — the input stream is opened ahead of time and kept warm for up to
+  2 minutes after the app starts or the last dictation, so Bluetooth headsets do not lose the
+  first word(s) to startup latency. Audio is discarded while idle. If a fresh stream is needed,
+  the pill shows **Starting mic…** until audio flows, then **Listening…**.
+- **Word bank** — Settings → Word Bank fixes recurring misspellings. One pair per line:
+  `wrong = correct` (or `wrong -> correct`). Phrases work too (`do tin = 2-3`); leave the right
+  side empty to delete a word. Matching is whole-word and case-insensitive, applied to the final
+  Roman text; the longest phrase wins at each position and replacements do not chain.
+- **Model manager** — Settings → **Manage Models** opens a dialog with every Whisper model:
+  size, licence, short SHA-256, hardware recommendation, installed/active badge, and
+  Download / Re-download / Delete with live progress. The active model cannot be deleted until
+  you switch to another model and save. Every download is SHA-256 verified before use.
+- **Undo last dictation** — **Ctrl+Alt+Z** sends Backspaces to remove the last injected text,
+  only if the same window is still foreground and the dictation is less than 60 s old. History
+  is cleared on focus change and on quit.
+- **Clipboard paste fallback** — Injection → Mode → Clipboard paste uses raw Win32 clipboard
+  calls: sets `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`
+  and `CanUploadToCloudClipboard=0`, restores the previous text only if the clipboard sequence
+  number is unchanged, and refuses to overwrite non-text clipboard data (images, files). Paste
+  delay is configurable (default 250 ms).
+- **Notepad fix** — Windows 11 Notepad (WinUI / `RichEditD2DPT`) corrupts rapid `SendInput`
+  Unicode events (characters repeat and turn into `?`). When the foreground app is
+  `Notepad.exe`, Kaho sends `WM_CHAR` directly to the focused editor instead. Other apps
+  (Word, OpenCode, terminals, browsers) keep using `SendInput`.
+- **Privacy & security** — 100% local inference; the only network request is the one-time,
+  SHA-256-verified model download. Audio and transcripts stay in memory; history is opt-in and
+  off by default; the scratchpad is memory-only. The sanitiser strips control/bidi/zero-width
+  characters; injection checks the foreground blocklist, UIPI integrity level, own-window
+  refusal and modifier release; the webview has a strict CSP and per-window command ACL.
+- **Scratchpad** — Settings shows Raw / Roman / Final text for the last dictation (memory only,
+  cleared when the window hides or closes).
 
 ## Documents
 
@@ -34,11 +84,14 @@ cursor. Built with Tauri v2 + Rust and local Whisper inference.
 ## Layout
 
 ```text
-crates/core/    Tauri-free core: audio, models, stt, transliterate, sanitize, state, history, script
+crates/core/    Tauri-free core: audio, models, stt, transliterate, sanitize, state, history,
+                wordbank, script
 crates/bench/   Phase 0a CLI + headless pipeline (hinglish-bench)
-src-tauri/      Tauri v2 shell: tray, shortcuts, worker, injector, commands, capabilities
+src-tauri/      Tauri v2 shell: tray, shortcuts, hotkey, worker, injector, foreground, debug,
+                commands, capabilities, icons
 src/            Settings + pill frontend (Vite + TypeScript)
-scripts/        build-vulkan.ps1 (bench), build-app.ps1 (Tauri app)
+public/         Static UI assets (icon-128.png)
+scripts/        build-vulkan.ps1 (bench), build-app.ps1 (app), e2e-*.ps1 (automated tests)
 models/         Downloaded GGML models (git-ignored)
 research/       Research notes and evidence
 plan.md         Project plan
@@ -48,72 +101,62 @@ plan.md         Project plan
 
 ```powershell
 npm install
-npm run build          # builds dist/ (settings + pill pages)
-.\scripts\build-app.ps1 # builds src-tauri with Vulkan + custom-protocol (production, embedded dist/) -> target\release\hinglish-voice-agent.exe
+npm run build           # builds dist/ (settings + pill pages)
+.\scripts\build-app.ps1 # builds src-tauri with Vulkan + custom-protocol (production, embedded dist/)
 .\target\release\hinglish-voice-agent.exe
 ```
 
 - The settings window opens; closing it hides it to the tray (tray menu: Settings / Quit).
 - Hold **Right Ctrl** (default), speak Hinglish, release. The pill shows Listening →
-  Transcribing → Typing, then the Roman text is typed into the focused window. In Settings you
-  can switch the push-to-talk key to **Right Alt**, **F8**, **F9**, or the three-key combo
-  **Ctrl+Alt+Space**.
-- Single-key push-to-talk (Right Ctrl / Right Alt / F8 / F9) is watched with a 10 ms
-  `GetAsyncKeyState` poll because Windows' `RegisterHotKey` cannot register a modifier key on
-  its own. The key is not consumed, so pick one that does not conflict with your apps; Right
-  Ctrl is the safest choice.
+  Transcribing → Typing, then the Roman text is typed into the focused window.
 - **Ctrl+Alt+Esc** cancels a recording/transcription.
-- **Ctrl+Alt+Z** undoes the last dictation (sends Backspaces) only if the same window is still
-  foreground and the dictation is less than 60 s old.
-- **Settings → Manage Models** opens the model manager: download / re-download / delete models
-  with live progress, size, licence, short SHA-256 and a hardware recommendation. The active
-  model cannot be deleted until you switch to another model and save. Every download is
-  SHA-256 verified before use.
-- **Clipboard paste fallback** (Injection → Mode → Clipboard paste) uses raw Win32 clipboard
-  calls: it sets `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`
-  and `CanUploadToCloudClipboard=0`, restores the previous text only if the clipboard sequence
-  number is unchanged, and refuses to overwrite non-text clipboard data (images, files). Paste
-  delay is configurable (default 250 ms).
-- Default model is `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman Hinglish
-  output directly, correct English spellings). `large-v3-turbo-q8_0` + the Devanagari→Roman
-  converter is still selectable in Settings.
-- The microphone stream is opened ahead of time and kept warm for up to 2 minutes after the
-  app starts or the last dictation, so Bluetooth headsets do not lose the first word(s) to
-  stream startup latency. Audio is discarded while idle and never leaves the machine. If the
-  stream has to be opened fresh, the pill shows **Starting mic...** until audio is flowing,
-  then **Listening...**.
+- **Ctrl+Alt+Z** undoes the last dictation (same window, within 60 s).
 - Models are read from `$HINGLISH_MODELS_DIR`, `<app_data_dir>/models`, or (development)
   `./models` / `../models`.
 - Settings are stored in `<app_data_dir>/settings.json` (validated, written atomically).
 - Language options: `hi` (Hindi + English, recommended), `auto` (slower, best for pure
   English), `en`.
-- Windows 11 Notepad (WinUI / `RichEditD2DPT`) corrupts rapid `SendInput` Unicode events
-  (characters repeat and turn into `?`). When the foreground app is `Notepad.exe`, the app
-  sends `WM_CHAR` directly to the focused editor instead, which is instant and reliable.
-  Other apps (Word, OpenCode, terminals, browsers) keep using `SendInput`.
-- **Word bank:** Settings → Word bank fixes recurring misspellings. One pair per line:
-  `wrong = correct` (or `wrong -> correct`). Phrases work too (`do tin = 2-3`); leave the right
-  side empty to delete a word. Matching is whole-word and case-insensitive, applied to the
-  final Roman text; the longest phrase wins at each position and replacements do not chain.
-  Example lines:
-  ```text
-  yah ek = AI ka
-  kaaphi = kaafi
-  Pahle = Pehle
-  sirph = sirf
-  aaega = aayega
-  nahin = nahi
-  do tin = 2-3
-  vaali = wali
-  zyaada = zyada
-  vah = woh
-  donon = dono
-  ```
+
+### Settings reference
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Push-to-talk key | `RightCtrl` | Right Ctrl / Right Alt / F8 / F9 / Ctrl+Alt+Space |
+| Model | `apex-hinglish-q8_0` | Manage Models for download/delete |
+| Language | `hi` | `hi`, `auto`, `en` |
+| Max recording length | `60` s | 5–120 s |
+| Voice activity detection | on | Rejects silence |
+| Injection mode | `type` | `type` or `paste` |
+| Paste delay | `250` ms | 50–2000 ms; wait before restoring clipboard |
+| Blocked apps | keepass, 1password, bitwarden | Case-insensitive substring match |
+| History on disk | off | Opt-in; memory-only otherwise |
+| Word bank | empty | `wrong = correct` pairs, up to 500 entries |
+
+### Word bank example
+
+```text
+vaise = waise
+yah ek = AI ka
+kaaphi = kaafi
+pahle = pehle
+sirph = sirf
+aaega = aayega
+nahin = nahi
+do tin year = 2-3 years
+vaali = wali
+zyaada = zyada
+vah = woh
+donon = dono
+specially = especially
+english bol raha hoon = Hinglish mein bol raha hoon
+jo message = jo bhi message
+hindi = Hindi
+```
 
 ## Automated tests
 
 ```powershell
-# Unit/integration tests: core (52), bench (8), src-tauri (2)
+# Unit/integration tests: core (62), bench (8), src-tauri (7)
 cargo test --release --workspace
 
 # Full GUI path without speaking: launches a WinForms text box, starts the app with
@@ -148,7 +191,8 @@ cargo test --release --workspace
 
 `e2e-notepad.ps1` opens a unique temp file in Notepad, reads the editor through UI Automation,
 and closes only that tab (Notepad restores the user's previous tabs, so it never kills
-Notepad).
+Notepad). `e2e-undo.ps1` uses two WinForms targets to verify same-window undo and wrong-window
+refusal.
 
 Test hooks (environment variables, off by default): `HINGLISH_TEST_WAV` makes the worker use a
 WAV file instead of the microphone when recording starts; `HINGLISH_TEST_TARGET_EXE` makes
@@ -194,3 +238,16 @@ cargo build --release -p hinglish-bench
   `--features cuda` / `--features metal` are wired for later GPU builds.
 - Note: `Cargo.toml` patches `whisper-rs-sys` to `vendor/whisper-rs-sys` to fix a Vulkan shader
   generation failure with newer `glslc` (see the comment in `Cargo.toml`).
+
+## Known gaps / next steps
+
+Per `plan.md`:
+
+- **Phase 4:** per-app injection overrides (`type` / `paste` per app).
+- **Phase 5:** microphone picker, output options (Roman/Devanagari, capitalisation, punctuation),
+  clear-history UI, silence threshold, rebind undo/cancel chords, optional toggle mode for PTT.
+- **Phase 6:** Windows installer + code signing and fresh-machine test, 100-dictation leak
+  protocol, full quit-path cleanup, cancel-chord lifecycle, `cargo audit` / `cargo deny`,
+  held-out accuracy set, Linux X11 / macOS smoke tests.
+- **Optional later:** local LLM spelling/punctuation, streaming partial transcription, voice
+  commands ("new line", "delete that"), Wayland support, opt-in per-user adaptation.
