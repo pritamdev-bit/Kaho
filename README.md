@@ -49,7 +49,7 @@ plan.md         Project plan
 ```powershell
 npm install
 npm run build          # builds dist/ (settings + pill pages)
-.\scripts\build-app.ps1 # builds src-tauri with Vulkan -> target\release\hinglish-voice-agent.exe
+.\scripts\build-app.ps1 # builds src-tauri with Vulkan + custom-protocol (production, embedded dist/) -> target\release\hinglish-voice-agent.exe
 .\target\release\hinglish-voice-agent.exe
 ```
 
@@ -170,6 +170,8 @@ cargo build --release -p hinglish-bench
   `Include\vulkan\vulkan.h`, `Lib\vulkan-1.lib`, `Bin\glslc.exe`), then run
   `.\scripts\build-vulkan.ps1` (bench) or `.\scripts\build-app.ps1` (app). The scripts set
   `VULKAN_SDK`, Ninja, vcvars64 and a short target dir; see their headers for why.
+  `build-app.ps1` enables Tauri's `custom-protocol` feature so the release exe embeds `dist/`
+  and loads the bundled UI instead of `devUrl` (`http://localhost:1420`).
   `--features cuda` / `--features metal` are wired for later GPU builds.
 - Note: `Cargo.toml` patches `whisper-rs-sys` to `vendor/whisper-rs-sys` to fix a Vulkan shader
   generation failure with newer `glslc` (see the comment in `Cargo.toml`).

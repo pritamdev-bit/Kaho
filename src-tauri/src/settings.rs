@@ -76,6 +76,12 @@ mod tests {
     }
 
     #[test]
+    fn settings_serializes_word_bank() {
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(json.contains("\"word_bank\":[]"), "{json}");
+    }
+
+    #[test]
     fn word_bank_roundtrip_and_validation() {
         use hinglish_core::wordbank::WordBankEntry;
 

@@ -32,7 +32,9 @@ if (-not (Test-Path (Join-Path $root "dist\index.html"))) {
 $pyScripts = Join-Path $env:APPDATA "Python\Python314\Scripts"
 $ninjaDir = "C:\Users\manda\AppData\Local\Programs\Python\Python313\Scripts"
 
-$cmd = "`"$VcVars`" >nul && set `"PATH=$pyScripts;$ninjaDir;%PATH%`" && set `"LIBCLANG_PATH=$LibClangPath`" && set `"VULKAN_SDK=$VulkanSdk`" && set `"CMAKE_GENERATOR=Ninja`" && set `"CARGO_TARGET_DIR=$TargetDir`" && cargo build --release -p hinglish-voice-agent --features vulkan"
+# `custom-protocol` is required for a production build: without it Tauri compiles in dev mode
+# and the webview tries to load `devUrl` (http://localhost:1420) instead of the bundled dist/.
+$cmd = "`"$VcVars`" >nul && set `"PATH=$pyScripts;$ninjaDir;%PATH%`" && set `"LIBCLANG_PATH=$LibClangPath`" && set `"VULKAN_SDK=$VulkanSdk`" && set `"CMAKE_GENERATOR=Ninja`" && set `"CARGO_TARGET_DIR=$TargetDir`" && cargo build --release -p hinglish-voice-agent --features vulkan,custom-protocol"
 cmd /c $cmd
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
