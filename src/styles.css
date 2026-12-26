@@ -579,11 +579,11 @@ body.pill {
   font-weight: 600;
   letter-spacing: 0.01em;
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.9);
+  /* No outer box-shadow: the 180x44 pill window clips it into a grey rectangle
+     behind the rounded corners. The inset bevel + border give the 3D metal look. */
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.7),
-    0 8px 22px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(0, 0, 0, 0.9);
+    inset 0 -2px 4px rgba(0, 0, 0, 0.7);
 }
 
 .pill-root .dot {
