@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::SyncSender;
 
 use hinglish_core::history::History;
+use hinglish_core::wordbank::WordBankEntry;
 use serde::{Deserialize, Serialize};
 
 use crate::hotkey::PttKey;
@@ -22,6 +23,8 @@ pub struct Settings {
     pub injection_mode: String,
     pub blocklist: Vec<String>,
     pub history_enabled: bool,
+    /// User-defined replacements applied to the final transcript (wrong -> correct).
+    pub word_bank: Vec<WordBankEntry>,
 }
 
 impl Default for Settings {
@@ -39,6 +42,7 @@ impl Default for Settings {
                 "bitwarden".to_string(),
             ],
             history_enabled: false,
+            word_bank: Vec::new(),
         }
     }
 }
@@ -68,6 +72,30 @@ impl Settings {
             .filter(|s| !s.is_empty() && s.chars().count() <= 100)
             .take(100)
             .collect();
+        // Word bank: trim, drop empty/oversized entries, dedupe by `from` (case-insensitive,
+        // keeping the last entry), cap at 500 entries.
+        let mut cleaned: Vec<WordBankEntry> = self
+            .word_bank
+            .into_iter()
+            .filter_map(|e| {
+                let from = e.from.trim().to_string();
+                let to = e.to.trim().to_string();
+                if from.is_empty()
+                    || from.chars().count() > 100
+                    || to.chars().count() > 100
+                {
+                    None
+                } else {
+                    Some(WordBankEntry { from, to })
+                }
+            })
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        cleaned.reverse();
+        cleaned.retain(|e| seen.insert(e.from.to_lowercase()));
+        cleaned.reverse();
+        cleaned.truncate(500);
+        self.word_bank = cleaned;
         self
     }
 }

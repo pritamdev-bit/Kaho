@@ -74,4 +74,42 @@ mod tests {
         assert_eq!(loaded.hotkey, crate::state::DEFAULT_HOTKEY);
         let _ = fs::remove_file(&path);
     }
+
+    #[test]
+    fn word_bank_roundtrip_and_validation() {
+        use hinglish_core::wordbank::WordBankEntry;
+
+        let dir = std::env::temp_dir().join("hinglish-settings-test");
+        let path = dir.join("wordbank.json");
+        let s = Settings {
+            word_bank: vec![
+                WordBankEntry {
+                    from: "  kaaphi ".into(),
+                    to: " kaafi ".into(),
+                },
+                WordBankEntry {
+                    from: "".into(),
+                    to: "x".into(),
+                },
+                WordBankEntry {
+                    from: "Kaaphi".into(),
+                    to: "kaafi2".into(),
+                },
+                WordBankEntry {
+                    from: "do tin".into(),
+                    to: "2-3".into(),
+                },
+            ],
+            ..Settings::default()
+        }
+        .validate();
+        assert_eq!(s.word_bank.len(), 2);
+        assert_eq!(s.word_bank[0].from, "Kaaphi");
+        assert_eq!(s.word_bank[0].to, "kaafi2");
+        assert_eq!(s.word_bank[1].from, "do tin");
+        save_settings(&path, &s).unwrap();
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.word_bank, s.word_bank);
+        let _ = fs::remove_file(&path);
+    }
 }

@@ -80,6 +80,24 @@ npm run build          # builds dist/ (settings + pill pages)
   (characters repeat and turn into `?`). When the foreground app is `Notepad.exe`, the app
   sends `WM_CHAR` directly to the focused editor instead, which is instant and reliable.
   Other apps (Word, OpenCode, terminals, browsers) keep using `SendInput`.
+- **Word bank:** Settings → Word bank fixes recurring misspellings. One pair per line:
+  `wrong = correct` (or `wrong -> correct`). Phrases work too (`do tin = 2-3`); leave the right
+  side empty to delete a word. Matching is whole-word and case-insensitive, applied to the
+  final Roman text; the longest phrase wins at each position and replacements do not chain.
+  Example lines:
+  ```text
+  yah ek = AI ka
+  kaaphi = kaafi
+  Pahle = Pehle
+  sirph = sirf
+  aaega = aayega
+  nahin = nahi
+  do tin = 2-3
+  vaali = wali
+  zyaada = zyada
+  vah = woh
+  donon = dono
+  ```
 
 ## Automated tests
 
@@ -93,6 +111,9 @@ cargo test --release --workspace
 
 # Same test with the three-key combo binding (Ctrl+Alt+Space).
 .\scripts\e2e-test.ps1 -Combo
+
+# Word bank applied to the final text (das -> 10).
+.\scripts\e2e-test.ps1 -WordBank "das=10" -Expected "Kal morning 10 baje meeting hai."
 
 # Silence must type nothing (VAD gate).
 .\scripts\e2e-test.ps1 -Wav crates\bench\recordings\silence_01.wav -ExpectEmpty
@@ -116,7 +137,8 @@ Test hooks (environment variables, off by default): `HINGLISH_TEST_WAV` makes th
 WAV file instead of the microphone when recording starts; `HINGLISH_TEST_TARGET_EXE` makes
 injection refuse unless that executable is foreground (safety for automated tests);
 `HINGLISH_TEST_HOTKEY` overrides the PTT binding for a test run without changing saved
-settings; `HINGLISH_DEBUG_LOG=<file>` writes lifecycle events (never transcript text or audio);
+settings; `HINGLISH_TEST_WORD_BANK="from=to;from2=to2"` overrides the word bank for a test run;
+`HINGLISH_DEBUG_LOG=<file>` writes lifecycle events (never transcript text or audio);
 `HINGLISH_DEBUG_TEXT=1` additionally logs raw/roman/final text for diagnosing conversion or
 typing issues.
 

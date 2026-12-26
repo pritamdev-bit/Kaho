@@ -9,6 +9,7 @@
 //! - [`sanitize`]: last-gate character policy before text injection.
 //! - [`state`]: pure push-to-talk state machine.
 //! - [`history`]: zeroized last-dictation buffer for best-effort undo.
+//! - [`wordbank`]: user-defined word/phrase replacements for common misspellings.
 
 pub mod audio;
 pub mod history;
@@ -18,3 +19,4 @@ pub mod script;
 pub mod state;
 pub mod stt;
 pub mod transliterate;
+pub mod wordbank;

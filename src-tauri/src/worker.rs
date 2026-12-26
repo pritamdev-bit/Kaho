@@ -13,6 +13,7 @@ use hinglish_core::models;
 use hinglish_core::sanitize;
 use hinglish_core::stt::{SttConfig, SttEngine, VadConfig};
 use hinglish_core::transliterate::Converter;
+use hinglish_core::wordbank;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -505,7 +506,10 @@ fn transcribe_and_inject(
     }
 
     let roman = converter.convert(&transcript.text);
-    let final_text = sanitize::sanitize(&roman);
+    let sanitized = sanitize::sanitize(&roman);
+    // Apply the user's word bank (wrong -> correct) to the final Roman text, then sanitise
+    // again so replacements cannot introduce control characters or extra whitespace.
+    let final_text = sanitize::sanitize(&wordbank::apply_word_bank(&sanitized, &settings.word_bank));
     crate::debug::log_text(&format!("roman: {roman}"));
     crate::debug::log_text(&format!("final: {final_text}"));
     let _ = app.emit_to(

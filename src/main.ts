@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+type WordBankEntry = { from: string; to: string };
+
 type Settings = {
   hotkey: string;
   model: string;
@@ -10,6 +12,7 @@ type Settings = {
   injection_mode: string;
   blocklist: string[];
   history_enabled: boolean;
+  word_bank: WordBankEntry[];
 };
 
 type ModelInfo = {
@@ -37,6 +40,28 @@ function renderStatus(status: Status) {
   $("status").textContent = `${status.state} — ${status.message} (model: ${status.model})`;
 }
 
+function parseWordBank(text: string): { entries: WordBankEntry[]; ignored: number } {
+  const entries: WordBankEntry[] = [];
+  let ignored = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^(.+?)\s*(?:=>|->|=)\s*(.*)$/);
+    if (!m) {
+      ignored++;
+      continue;
+    }
+    const from = m[1].trim();
+    const to = m[2].trim();
+    if (!from) {
+      ignored++;
+      continue;
+    }
+    entries.push({ from, to });
+  }
+  return { entries, ignored };
+}
+
 async function load() {
   const status = await invoke<Status>("get_status");
   renderStatus(status);
@@ -56,6 +81,9 @@ async function load() {
   $<HTMLSelectElement>("injection-mode").value = settings.injection_mode;
   $<HTMLTextAreaElement>("blocklist").value = settings.blocklist.join("\n");
   $<HTMLInputElement>("history-enabled").checked = settings.history_enabled;
+  $<HTMLTextAreaElement>("word-bank").value = settings.word_bank
+    .map((e) => (e.to ? `${e.from} = ${e.to}` : `${e.from} =`))
+    .join("\n");
 
   const models = await invoke<ModelInfo[]>("list_models");
   const select = $<HTMLSelectElement>("model");
@@ -71,6 +99,7 @@ async function load() {
 }
 
 $("save").addEventListener("click", async () => {
+  const wordBank = parseWordBank($<HTMLTextAreaElement>("word-bank").value);
   const settings: Settings = {
     hotkey: $<HTMLSelectElement>("hotkey").value.trim(),
     model: $<HTMLSelectElement>("model").value,
@@ -83,10 +112,14 @@ $("save").addEventListener("click", async () => {
       .map((s) => s.trim())
       .filter(Boolean),
     history_enabled: $<HTMLInputElement>("history-enabled").checked,
+    word_bank: wordBank.entries,
   };
   try {
     await invoke("save_settings", { settings });
-    $("save-result").textContent = "Saved.";
+    $("save-result").textContent =
+      wordBank.ignored > 0
+        ? `Saved. ${wordBank.ignored} line(s) ignored (use wrong = correct).`
+        : "Saved.";
     renderStatus(await invoke<Status>("get_status"));
   } catch (e) {
     $("save-result").textContent = `Error: ${String(e)}`;

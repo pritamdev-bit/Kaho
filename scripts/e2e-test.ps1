@@ -21,6 +21,7 @@ param(
     [switch]$HideSettings,
     [switch]$UseMic,
     [switch]$Combo,
+    [string]$WordBank = "",
     [switch]$ExpectEmpty
 )
 
@@ -81,6 +82,7 @@ function Stop-TestProcesses {
     Remove-Item Env:HINGLISH_DEBUG_LOG -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_TEST_TARGET_EXE -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_TEST_HOTKEY -ErrorAction SilentlyContinue
+    Remove-Item Env:HINGLISH_TEST_WORD_BANK -ErrorAction SilentlyContinue
 }
 
 try {
@@ -109,6 +111,11 @@ try {
         $env:HINGLISH_TEST_HOTKEY = "Ctrl+Alt+Space"
     } else {
         Remove-Item Env:HINGLISH_TEST_HOTKEY -ErrorAction SilentlyContinue
+    }
+    if ($WordBank) {
+        $env:HINGLISH_TEST_WORD_BANK = $WordBank
+    } else {
+        Remove-Item Env:HINGLISH_TEST_WORD_BANK -ErrorAction SilentlyContinue
     }
     $app = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
     Start-Sleep -Seconds $StartupWaitSeconds

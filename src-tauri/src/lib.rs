@@ -167,13 +167,32 @@ pub fn run() {
             {
                 settings.hotkey = test_hotkey.trim().to_string();
             }
-            let ptt_binding = match hotkey::parse_hotkey(&settings.hotkey) {
-                Ok(binding) => binding,
-                Err(_) => {
-                    settings.hotkey = state::DEFAULT_HOTKEY.to_string();
-                    hotkey::parse_hotkey(&settings.hotkey).expect("default hotkey must parse")
+            // Test hook: override the word bank for a test run (format: `from=to;from2=to2`).
+            if let Ok(spec) = std::env::var("HINGLISH_TEST_WORD_BANK")
+                && !spec.trim().is_empty()
+            {
+                let entries: Vec<hinglish_core::wordbank::WordBankEntry> = spec
+                    .split(';')
+                    .filter_map(|pair| {
+                        let (from, to) = pair.split_once('=')?;
+                        let from = from.trim();
+                        if from.is_empty() {
+                            return None;
+                        }
+                        Some(hinglish_core::wordbank::WordBankEntry {
+                            from: from.to_string(),
+                            to: to.trim().to_string(),
+                        })
+                    })
+                    .collect();
+                if !entries.is_empty() {
+                    settings.word_bank = entries;
                 }
-            };
+            }
+            let settings = settings.validate();
+            let ptt_binding = hotkey::parse_hotkey(&settings.hotkey).unwrap_or_else(|_| {
+                hotkey::parse_hotkey(state::DEFAULT_HOTKEY).expect("default hotkey must parse")
+            });
             let (tx, rx) = sync_channel::<WorkerCommand>(8);
 
             let status = StatusInfo {
