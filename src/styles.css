@@ -119,6 +119,7 @@ body.settings header {
   position: relative;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
   margin-bottom: 14px;
   padding-bottom: 14px;
@@ -145,7 +146,23 @@ body.settings header::after {
 }
 
 .header-text {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+body.settings header .actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+body.settings header .actions .hint {
+  margin: 0;
+  max-width: 240px;
+  text-align: right;
 }
 
 .title-row {
@@ -454,13 +471,6 @@ body.settings .hint code {
   font-size: 11px;
 }
 
-body.settings .actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 2px 0 12px;
-}
-
 body.settings button {
   position: relative;
   padding: 10px 20px;
@@ -561,7 +571,7 @@ body.pill {
 .pill-root {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   height: 44px;
   padding: 0 13px;
   border-radius: 22px;
@@ -630,26 +640,28 @@ body.pill {
   text-overflow: ellipsis;
 }
 
-.pill-root .level {
-  width: 38px;
-  height: 5px;
+.pill-root .wave {
+  display: block;
+  width: 40px;
+  height: 24px;
   flex: 0 0 auto;
-  border-radius: 3px;
-  border: 1px solid rgba(225, 225, 225, 0.18);
-  background: linear-gradient(180deg, #000000, #0d0d0d);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
-  overflow: hidden;
+  overflow: visible;
 }
 
-.pill-root .level-fill {
+.pill-root .wave svg {
   display: block;
   width: 100%;
   height: 100%;
-  transform: scaleX(0);
-  transform-origin: left center;
-  background: linear-gradient(90deg, #6a6a6a 0%, #e1e1e1 55%, #ffffff 75%, #9a9a9a 100%);
-  box-shadow: 0 0 6px rgba(225, 225, 225, 0.45);
-  transition: transform 60ms linear;
+  overflow: visible;
+}
+
+.pill-root .wave path {
+  fill: none;
+  stroke: url(#wave-metal);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgba(225, 225, 225, 0.35));
 }
 
 @keyframes pulse {

@@ -13,7 +13,20 @@
     <div id="pill" class="pill-root" data-state="idle" role="status" aria-live="polite">
       <span class="dot" aria-hidden="true"></span>
       <span id="pill-text" class="pill-text">Ready</span>
-      <span class="level" aria-hidden="true"><span id="pill-level" class="level-fill"></span></span>
+      <span class="wave" aria-hidden="true">
+        <svg viewBox="0 0 42 24" width="42" height="24" preserveAspectRatio="none" focusable="false">
+          <defs>
+            <linearGradient id="wave-metal" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffffff" />
+              <stop offset="0.32" stop-color="#e1e1e1" />
+              <stop offset="0.52" stop-color="#8a8a8a" />
+              <stop offset="0.72" stop-color="#e1e1e1" />
+              <stop offset="1" stop-color="#6a6a6a" />
+            </linearGradient>
+          </defs>
+          <path id="pill-wave" d="M0 12 L42 12" />
+        </svg>
+      </span>
     </div>
     <script type="module" src="/src/pill.ts"></script>
   </body>
