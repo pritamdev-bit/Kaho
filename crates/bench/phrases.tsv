@@ -1,0 +1,46 @@
+# Phase 0a phrase list: id<TAB>text<TAB>category[<TAB>seconds]
+# Read each phrase aloud in your normal speaking style. The text column is the ideal Roman
+# Hinglish reference (what you would type). Empty text = silence clip (stay quiet).
+# Optional 4th column overrides the recording duration for that phrase (long phrases use 12 s).
+# Categories: short, long, english_heavy, hindi_heavy, numbers, names, jargon, noise, silence
+short_01	haan bolo	short
+short_02	thik hai	short
+short_03	kal milte hain	short
+short_04	ek minute ruko	short
+short_05	main aa raha hoon	short
+long_01	kal subah nau baje se gyarah baje tak team ke saath sprint planning ki meeting hai aur usme hum next release ke tasks discuss karenge	long	12
+long_02	mujhe lagta hai is feature ko release karne se pehle humein ek aur round of testing karna chahiye kyunki last time kuch edge cases miss ho gaye the	long	12
+long_03	agar aap chahein to main aaj shaam tak yeh report complete karke aapko email kar sakta hoon phir aap kal subah review kar lena	long	12
+long_04	please make sure ki deployment ke baad logs aur metrics dono check ho jayein aur koi alert fire ho to turant team ko inform kiya jaye	long	12
+long_05	humne pichle hafte jo database migration kiya tha uski wajah se kuch queries slow ho gayi hain isliye aaj hum indexing par kaam karenge	long	12
+english_01	please review mera pull request before deploy	english_heavy
+english_02	meeting kal morning ten baje hai	english_heavy
+english_03	can you share the updated document with the team	english_heavy
+english_04	server par disk space kam hai isliye logs rotate karne honge	english_heavy
+english_05	client ne naya requirement bheja hai jisme dashboard ke charts change karne hain	english_heavy
+hindi_01	mujhe kal subah jaldi uthna hai aur office jana hai	hindi_heavy
+hindi_02	ghar par sab log theek hain aur maa ne khana bana liya hai	hindi_heavy
+hindi_03	barish ki wajah se sadak par paani bhar gaya hai isliye thoda late ho jaunga	hindi_heavy
+hindi_04	usne mujhe bataya tha ki dukaan kal band rahegi	hindi_heavy
+hindi_05	hum dono shaam ko paas wale park mein thodi der baith sakte hain	hindi_heavy
+numbers_01	meeting 10 baje se 11:30 tak hai	numbers
+numbers_02	invoice number 4521 bhej do	numbers
+numbers_03	teen sau pachaas rupaye ka bill hai	numbers
+numbers_04	flight kal raat 2:45 par hai	numbers
+numbers_05	project ki deadline 15 December hai	numbers
+names_01	Rahul ko bolo Sharma ji ka phone aaya tha	names
+names_02	Priya ne Bengaluru se report bheji hai	names
+names_03	Ankit aur Sneha kal Mumbai ja rahe hain	names
+names_04	Vikram ne Google ke liye interview diya hai	names
+names_05	Meera ko WhatsApp par message bhej dena	names
+jargon_01	API endpoint ko retry karo with exponential backoff	jargon
+jargon_02	merge conflict resolve karke branch push kar do	jargon
+jargon_03	staging environment mein latest build deploy karna hai	jargon
+jargon_04	database query ko optimize karna hai kyunki latency zyada hai	jargon
+jargon_05	unit tests aur integration tests dono pass ho gaye hain	jargon
+noise_01	background music ke saath yeh sentence bolo	noise
+noise_02	keyboard ki awaaz ke saath yeh line bolo	noise
+noise_03	pankhe ki awaaz mein yeh baat bolo	noise
+silence_01		silence
+silence_02		silence
+silence_03		silence

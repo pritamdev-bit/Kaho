@@ -1,0 +1,142 @@
+# Hinglish Voice Typing App
+
+Local, offline-first Hinglish (Hindi + English) voice typing for the desktop: hold a global
+push-to-talk hotkey, speak, release, and get casual Roman-script text at the active cursor.
+Built with Tauri v2 + Rust and local Whisper inference.
+
+## Status
+
+- **Phase 0a — accuracy lab: done.** 41 self-recorded phrases, 8 configs, decision gate recorded
+  in `plan.md` §5.3. Default model is now the Hinglish fine-tune `apex-hinglish-q8_0`
+  (Roman output directly, 27.5% WER / 18.2% CER, p50 ~0.41 s on the RTX 2050, ~941 MB RSS,
+  0/3 silence hallucinations); `large-v3-turbo-q8_0` + converter (31.4% WER / 19.7% CER)
+  remains available as a fallback.
+- **Phase 1 — Roman converter: done.** Three-layer converter (`crates/core/src/transliterate/`)
+  with seed dictionaries and tests.
+- **Phase 2 — headless core: done.** Audio capture (`Recorder`), Silero VAD gate, whisper-rs
+  engine wrapper, verified model downloader, sanitiser, state machine, undo history, and the
+  `hinglish-bench pipeline` command (record → VAD → STT → convert → sanitise → print).
+- **Phase 3 — Tauri shell: first working version.** Settings window, non-focusable pill,
+  tray (Settings / Quit), single-instance, global push-to-talk (`Ctrl+Alt+Space`) and cancel
+  (`Ctrl+Alt+Esc`) shortcuts, AppManifest ACL + per-window capabilities, strict CSP, worker
+  thread, direct typing via enigo with blocklist / UIPI pre-check / modifier wait, basic
+  clipboard fallback, settings persistence, scratchpad.
+
+## Documents
+
+- [`plan.md`](plan.md) — the revised project plan (Revision 2, 2026-12-25; decision gate recorded 2026-12-26).
+- [`research/plan-review.md`](research/plan-review.md) — primary-source research behind the plan: security, memory management, accuracy and verified API facts.
+- [`research/phase0a-smoke.md`](research/phase0a-smoke.md) — first smoke-test measurements on this machine.
+- [`research/phase0a-results.md`](research/phase0a-results.md) — final Phase 0a matrix, converter evaluation and decision.
+- [`crates/bench/README.md`](crates/bench/README.md) — how to download models, record phrases and run the Phase 0a matrix.
+
+## Layout
+
+```text
+crates/core/    Tauri-free core: audio, models, stt, transliterate, sanitize, state, history, script
+crates/bench/   Phase 0a CLI + headless pipeline (hinglish-bench)
+src-tauri/      Tauri v2 shell: tray, shortcuts, worker, injector, commands, capabilities
+src/            Settings + pill frontend (Vite + TypeScript)
+scripts/        build-vulkan.ps1 (bench), build-app.ps1 (Tauri app)
+models/         Downloaded GGML models (git-ignored)
+research/       Research notes and evidence
+plan.md         Project plan
+```
+
+## Run the app
+
+```powershell
+npm install
+npm run build          # builds dist/ (settings + pill pages)
+.\scripts\build-app.ps1 # builds src-tauri with Vulkan -> target\release\hinglish-voice-agent.exe
+.\target\release\hinglish-voice-agent.exe
+```
+
+- The settings window opens; closing it hides it to the tray (tray menu: Settings / Quit).
+- Hold **Ctrl+Alt+Space**, speak Hinglish, release. The pill shows Listening → Transcribing →
+  Typing, then the Roman text is typed into the focused window.
+- **Ctrl+Alt+Esc** cancels a recording/transcription.
+- Default model is `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman Hinglish
+  output directly, correct English spellings). `large-v3-turbo-q8_0` + the Devanagari→Roman
+  converter is still selectable in Settings.
+- The microphone stream is opened ahead of time and kept warm for up to 2 minutes after the
+  app starts or the last dictation, so Bluetooth headsets do not lose the first word(s) to
+  stream startup latency. Audio is discarded while idle and never leaves the machine. If the
+  stream has to be opened fresh, the pill shows **Starting mic...** until audio is flowing,
+  then **Listening...**.
+- Models are read from `$HINGLISH_MODELS_DIR`, `<app_data_dir>/models`, or (development)
+  `./models` / `../models`.
+- Settings are stored in `<app_data_dir>/settings.json` (validated, written atomically).
+- Language options: `hi` (Hindi + English, recommended), `auto` (slower, best for pure
+  English), `en`.
+- Windows 11 Notepad (WinUI / `RichEditD2DPT`) corrupts rapid `SendInput` Unicode events
+  (characters repeat and turn into `?`). When the foreground app is `Notepad.exe`, the app
+  sends `WM_CHAR` directly to the focused editor instead, which is instant and reliable.
+  Other apps (Word, OpenCode, terminals, browsers) keep using `SendInput`.
+
+## Automated tests
+
+```powershell
+# Unit/integration tests: core (52), bench (8), src-tauri (2)
+cargo test --release --workspace
+
+# Full GUI path without speaking: launches a WinForms text box, starts the app with
+# HINGLISH_TEST_WAV, simulates holding Ctrl+Alt+Space, verifies the typed text.
+.\scripts\e2e-test.ps1
+
+# Silence must type nothing (VAD gate).
+.\scripts\e2e-test.ps1 -Wav crates\bench\recordings\silence_01.wav -ExpectEmpty
+
+# Real-microphone path (no test WAV): hold PTT for 3 s of room audio; expects silence.
+.\scripts\e2e-test.ps1 -UseMic -ExpectEmpty
+.\scripts\e2e-multi.ps1 -UseMic -Rounds 2
+
+# Microsoft Word target, Windows 11 Notepad target, and multi-round same-session tests.
+.\scripts\e2e-word.ps1
+.\scripts\e2e-notepad.ps1
+.\scripts\e2e-notepad.ps1 -Wav crates\bench\recordings\long_01.wav -Expected "Kal subah nau baje se gyaarah baje tak team ke saath sprint planning ki meeting hai aur usmen ham next release ke tasks discuss karenge."
+.\scripts\e2e-multi.ps1
+```
+
+`e2e-notepad.ps1` opens a unique temp file in Notepad, reads the editor through UI Automation,
+and closes only that tab (Notepad restores the user's previous tabs, so it never kills
+Notepad).
+
+Test hooks (environment variables, off by default): `HINGLISH_TEST_WAV` makes the worker use a
+WAV file instead of the microphone when recording starts; `HINGLISH_TEST_TARGET_EXE` makes
+injection refuse unless that executable is foreground (safety for automated tests);
+`HINGLISH_DEBUG_LOG=<file>` writes lifecycle events (never transcript text or audio);
+`HINGLISH_DEBUG_TEXT=1` additionally logs raw/roman/final text for diagnosing conversion or
+typing issues.
+
+## CLI quick start
+
+```powershell
+# Build the Phase 0a CLI (needs CMake and libclang; see crates/bench/README.md)
+cargo build --release -p hinglish-bench
+
+# List / verify pinned models
+.\target\release\hinglish-bench.exe models list
+.\target\release\hinglish-bench.exe models verify small-q8_0
+
+# Headless end-to-end pipeline: record (or --wav) -> VAD -> STT -> convert -> sanitise
+.\target\release\hinglish-bench.exe pipeline --wav crates\bench\recordings\my_test.wav --threads 8 --flash-attn
+
+# Convert Devanagari text to Roman Hinglish
+.\target\release\hinglish-bench.exe convert "कल मॉर्निंग 10 बजे मीटिंग है"
+```
+
+## Build prerequisites on Windows
+
+- Rust toolchain from `rust-toolchain.toml` (≥ 1.94).
+- CMake on `PATH` (`pip install cmake` works).
+- `libclang` for bindgen: `pip install libclang`, then set `LIBCLANG_PATH` to the directory
+  containing `libclang.dll` (for example
+  `%APPDATA%\Python\Python314\site-packages\clang\native`).
+- GPU build (Vulkan): install the Vulkan SDK (or use a local SDK layout with
+  `Include\vulkan\vulkan.h`, `Lib\vulkan-1.lib`, `Bin\glslc.exe`), then run
+  `.\scripts\build-vulkan.ps1` (bench) or `.\scripts\build-app.ps1` (app). The scripts set
+  `VULKAN_SDK`, Ninja, vcvars64 and a short target dir; see their headers for why.
+  `--features cuda` / `--features metal` are wired for later GPU builds.
+- Note: `Cargo.toml` patches `whisper-rs-sys` to `vendor/whisper-rs-sys` to fix a Vulkan shader
+  generation failure with newer `glslc` (see the comment in `Cargo.toml`).

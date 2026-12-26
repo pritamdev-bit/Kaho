@@ -1,0 +1,32 @@
+[package]
+name = "hinglish-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hinglish-bench"
+path = "src/main.rs"
+
+[features]
+default = []
+vulkan = ["hinglish-core/vulkan"]
+metal = ["hinglish-core/metal"]
+cuda = ["hinglish-core/cuda"]
+
+[dependencies]
+hinglish-core = { path = "../core" }
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hound.workspace = true
+unicode-normalization = "0.1.26"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }

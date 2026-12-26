@@ -1,0 +1,77 @@
+//! Settings persistence: validated JSON in the per-user app data directory, written atomically.
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use crate::state::Settings;
+
+const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
+
+/// Load settings, falling back to defaults on missing/corrupt/oversized files.
+pub fn load_settings(path: &Path) -> Settings {
+    let Ok(meta) = fs::metadata(path) else {
+        return Settings::default();
+    };
+    if meta.len() > MAX_SETTINGS_BYTES {
+        return Settings::default();
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return Settings::default();
+    };
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(settings) => settings.validate(),
+        Err(_) => Settings::default(),
+    }
+}
+
+/// Write settings atomically (temp file in the same directory, then rename).
+pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let data = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(&data)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_and_validation() {
+        let dir = std::env::temp_dir().join("hinglish-settings-test");
+        let path = dir.join("settings.json");
+        let s = Settings {
+            max_seconds: 9999,
+            language: "fr".into(),
+            injection_mode: "bogus".into(),
+            hotkey: "not a hotkey".into(),
+            ..Settings::default()
+        };
+        let s = s.validate();
+        assert_eq!(s.max_seconds, 120);
+        assert_eq!(s.language, "hi");
+        assert_eq!(s.injection_mode, "type");
+        assert_eq!(s.hotkey, crate::state::DEFAULT_HOTKEY);
+        save_settings(&path, &s).unwrap();
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.max_seconds, 120);
+        assert_eq!(loaded.model, s.model);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn corrupt_file_falls_back_to_defaults() {
+        let dir = std::env::temp_dir().join("hinglish-settings-test");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("corrupt.json");
+        fs::write(&path, "{ not json").unwrap();
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.hotkey, crate::state::DEFAULT_HOTKEY);
+        let _ = fs::remove_file(&path);
+    }
+}

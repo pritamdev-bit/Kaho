@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/bench", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+
+[workspace.dependencies]
+whisper-rs = "0.16.0"
+zeroize = { version = "1.9.2", features = ["derive"] }
+sha2 = "0.11.3"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+tempfile = "3.27.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+hound = "3.5.1"
+cpal = "0.18.2"
+rubato = "5.1.1"
+audioadapter-buffers = "5.1.0"
+unicode-normalization = "0.1.26"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# Local patch: whisper-rs-sys 0.15.0 vendors whisper.cpp 1.8.3, whose Vulkan shader generator
+# fails to build `_rte` shaders with newer glslc (Vulkan SDK 1.4.370) when spirv-opt is enabled.
+# See vendor/whisper-rs-sys/whisper.cpp/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp.
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }

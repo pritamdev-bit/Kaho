@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pill",
+  "description": "Recording pill: can only listen for status events. No app commands.",
+  "windows": ["pill"],
+  "permissions": ["core:event:default"]
+}

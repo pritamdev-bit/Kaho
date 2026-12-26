@@ -1,0 +1,43 @@
+# Phase 0a references. One line per recording: file<TAB>reference<TAB>category
+# Paths are relative to this file. Empty reference = silence clip.
+recordings/english_01.wav	please review mera pull request before deploy	english_heavy
+recordings/english_02.wav	meeting kal morning ten baje hai	english_heavy
+recordings/english_03.wav	can you share the updated document with the team	english_heavy
+recordings/english_04.wav	server par disk space kam hai isliye logs rotate karne honge	english_heavy
+recordings/english_05.wav	client ne naya requirement bheja hai jisme dashboard ke charts change karne hain	english_heavy
+recordings/hindi_01.wav	mujhe kal subah jaldi uthna hai aur office jana hai	hindi_heavy
+recordings/hindi_02.wav	ghar par sab log theek hain aur maa ne khana bana liya hai	hindi_heavy
+recordings/hindi_03.wav	barish ki wajah se sadak par paani bhar gaya hai isliye thoda late ho jaunga	hindi_heavy
+recordings/hindi_04.wav	usne mujhe bataya tha ki dukaan kal band rahegi	hindi_heavy
+recordings/hindi_05.wav	hum dono shaam ko paas wale park mein thodi der baith sakte hain	hindi_heavy
+recordings/jargon_01.wav	API endpoint ko retry karo with exponential backoff	jargon
+recordings/jargon_02.wav	merge conflict resolve karke branch push kar do	jargon
+recordings/jargon_03.wav	staging environment mein latest build deploy karna hai	jargon
+recordings/jargon_04.wav	database query ko optimize karna hai kyunki latency zyada hai	jargon
+recordings/jargon_05.wav	unit tests aur integration tests dono pass ho gaye hain	jargon
+recordings/long_01.wav	kal subah nau baje se gyarah baje tak team ke saath sprint planning ki meeting hai aur usme hum next release ke tasks discuss karenge	long
+recordings/long_02.wav	mujhe lagta hai is feature ko release karne se pehle humein ek aur round of testing karna chahiye kyunki last time kuch edge cases miss ho gaye the	long
+recordings/long_03.wav	agar aap chahein to main aaj shaam tak yeh report complete karke aapko email kar sakta hoon phir aap kal subah review kar lena	long
+recordings/long_04.wav	please make sure ki deployment ke baad logs aur metrics dono check ho jayein aur koi alert fire ho to turant team ko inform kiya jaye	long
+recordings/long_05.wav	humne pichle hafte jo database migration kiya tha uski wajah se kuch queries slow ho gayi hain isliye aaj hum indexing par kaam karenge	long
+recordings/names_01.wav	Rahul ko bolo Sharma ji ka phone aaya tha	names
+recordings/names_02.wav	Priya ne Bengaluru se report bheji hai	names
+recordings/names_03.wav	Ankit aur Sneha kal Mumbai ja rahe hain	names
+recordings/names_04.wav	Vikram ne Google ke liye interview diya hai	names
+recordings/names_05.wav	Meera ko WhatsApp par message bhej dena	names
+recordings/noise_01.wav	background music ke saath yeh sentence bolo	noise
+recordings/noise_02.wav	keyboard ki awaaz ke saath yeh line bolo	noise
+recordings/noise_03.wav	pankhe ki awaaz mein yeh baat bolo	noise
+recordings/numbers_01.wav	meeting 10 baje se 11:30 tak hai	numbers
+recordings/numbers_02.wav	invoice number 4521 bhej do	numbers
+recordings/numbers_03.wav	teen sau pachaas rupaye ka bill hai	numbers
+recordings/numbers_04.wav	flight kal raat 2:45 par hai	numbers
+recordings/numbers_05.wav	project ki deadline 15 December hai	numbers
+recordings/short_01.wav	haan bolo	short
+recordings/short_02.wav	thik hai	short
+recordings/short_03.wav	kal milte hain	short
+recordings/short_04.wav	ek minute ruko	short
+recordings/short_05.wav	main aa raha hoon	short
+recordings/silence_01.wav		silence
+recordings/silence_02.wav		silence
+recordings/silence_03.wav		silence

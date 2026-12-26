@@ -1,0 +1,619 @@
+//! Dictation worker thread: owns the Whisper engine, recorder, converter and history.
+//!
+//! The global-shortcut handler only sends commands over a bounded channel; all blocking work
+//! (recording, VAD, inference, conversion, injection) happens here.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use hinglish_core::audio::{RecordedAudio, Recorder};
+use hinglish_core::models;
+use hinglish_core::sanitize;
+use hinglish_core::stt::{SttConfig, SttEngine, VadConfig};
+use hinglish_core::transliterate::Converter;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::foreground;
+use crate::injector;
+use crate::state::{AppState, PillStatus, Settings, WorkerCommand};
+
+#[derive(Clone, Serialize)]
+struct DictationResult {
+    raw: String,
+    roman: String,
+    #[serde(rename = "final")]
+    final_text: String,
+}
+
+enum SessionEnd {
+    Done { reload: bool },
+    Exit,
+}
+
+/// How long an idle microphone stream is kept open before it is released. Keeping it open
+/// between dictations avoids the ~1 s Bluetooth/WASAPI startup latency on every press, while
+/// still releasing the device (and the headset's call mode) after a couple of minutes.
+const WARM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+
+struct WarmMic {
+    rec: Recorder,
+    idle_since: Instant,
+}
+
+/// Open the microphone stream ahead of time and wait until it is actually delivering audio.
+/// Returns `None` if the device cannot be opened or delivers no samples.
+fn open_warm_mic(settings: &Settings) -> Option<WarmMic> {
+    let started = Instant::now();
+    let rec = match Recorder::open_paused(None, settings.max_seconds as f32) {
+        Ok(r) => r,
+        Err(e) => {
+            crate::debug::log(&format!("warm mic open error: {e}"));
+            return None;
+        }
+    };
+    // Start capturing briefly to confirm the stream is live (Bluetooth can take ~1-1.5 s),
+    // then pause and discard the test audio.
+    rec.begin();
+    let wait_started = Instant::now();
+    while rec.captured_seconds() <= 0.0 && wait_started.elapsed() < Duration::from_millis(2500) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let captured = rec.captured_seconds();
+    rec.pause();
+    if captured <= 0.0 {
+        crate::debug::log("warm mic open: no audio samples within 2.5 s");
+        return None;
+    }
+    crate::debug::log(&format!(
+        "warm mic ready after {} ms (captured={:.2}s)",
+        started.elapsed().as_millis(),
+        captured
+    ));
+    Some(WarmMic {
+        rec,
+        idle_since: Instant::now(),
+    })
+}
+
+pub fn spawn(app: AppHandle, rx: Receiver<WorkerCommand>, models_dir: PathBuf, initial: Settings) {
+    let _ = std::thread::Builder::new()
+        .name("dictation-worker".into())
+        .spawn(move || worker_main(app, rx, models_dir, initial));
+}
+
+fn worker_main(
+    app: AppHandle,
+    rx: Receiver<WorkerCommand>,
+    models_dir: PathBuf,
+    mut settings: Settings,
+) {
+    let converter = Converter::new();
+    let mut engine: Option<SttEngine> = None;
+    let mut warm: Option<WarmMic> = None;
+    // Test hook: when set, "recording" uses this WAV instead of the microphone. Used by
+    // scripts/e2e-test.ps1 to exercise the full hotkey -> worker -> inject path automatically.
+    let test_wav = std::env::var_os("HINGLISH_TEST_WAV").map(PathBuf::from);
+    load_and_warm(&app, &settings, &models_dir, &mut engine);
+    if test_wav.is_none() && engine.is_some() {
+        warm = open_warm_mic(&settings);
+    }
+
+    loop {
+        match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(WorkerCommand::StartRecording) => {
+                match record_session(
+                    &app,
+                    &rx,
+                    &mut settings,
+                    &mut engine,
+                    &converter,
+                    &models_dir,
+                    test_wav.as_deref(),
+                    &mut warm,
+                ) {
+                    SessionEnd::Done { reload } => {
+                        // Drop any Start/Stop/Cancel commands that arrived while we were busy
+                        // transcribing or injecting, so a press during that window cannot start
+                        // a stale recording. Settings reloads are still applied.
+                        let mut reload = reload;
+                        while let Ok(cmd) = rx.try_recv() {
+                            if let WorkerCommand::ReloadSettings(new_settings) = cmd {
+                                if engine_affecting_changed(&settings, &new_settings) {
+                                    reload = true;
+                                }
+                                if settings.max_seconds != new_settings.max_seconds {
+                                    warm = None;
+                                }
+                                settings = new_settings;
+                            }
+                        }
+                        if reload {
+                            load_and_warm(&app, &settings, &models_dir, &mut engine);
+                        }
+                    }
+                    SessionEnd::Exit => break,
+                }
+            }
+            Ok(WorkerCommand::ReloadSettings(new_settings)) => {
+                let needs_reload = engine_affecting_changed(&settings, &new_settings);
+                if settings.max_seconds != new_settings.max_seconds {
+                    warm = None;
+                }
+                settings = new_settings;
+                if needs_reload {
+                    load_and_warm(&app, &settings, &models_dir, &mut engine);
+                }
+            }
+            Ok(WorkerCommand::StopAndTranscribe) | Ok(WorkerCommand::Cancel) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(w) = &warm
+                    && w.idle_since.elapsed() >= WARM_IDLE_TIMEOUT
+                {
+                    crate::debug::log("warm mic closed after idle");
+                    warm = None;
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+fn engine_affecting_changed(a: &Settings, b: &Settings) -> bool {
+    a.model != b.model || a.language != b.language || a.vad != b.vad
+}
+
+fn load_and_warm(
+    app: &AppHandle,
+    settings: &Settings,
+    models_dir: &Path,
+    engine: &mut Option<SttEngine>,
+) {
+    // Drop the old engine first so peak memory is not old + new.
+    *engine = None;
+    {
+        let app_state = app.state::<AppState>();
+        if let Ok(mut s) = app_state.status.lock() {
+            s.model = settings.model.clone();
+            s.model_path = models::find_model(&settings.model)
+                .map(|m| models_dir.join(m.file_name).display().to_string())
+                .unwrap_or_default();
+        }
+    }
+    set_status(app, "LoadingModel", "Loading model…", false);
+    crate::debug::log(&format!("load_and_warm start model={}", settings.model));
+    match load_engine(settings, models_dir) {
+        Ok(mut e) => {
+            let _ = e.warm_up();
+            *engine = Some(e);
+            set_status(app, "Idle", "Ready", true);
+            crate::debug::log("load_and_warm done");
+        }
+        Err(e) => {
+            crate::debug::log(&format!("load_and_warm error: {e}"));
+            set_status(app, "Error", &e, false);
+        }
+    }
+}
+
+fn load_engine(settings: &Settings, models_dir: &Path) -> Result<SttEngine, String> {
+    let spec = models::find_model(&settings.model)
+        .ok_or_else(|| format!("unknown model `{}`", settings.model))?;
+    let path = models_dir.join(spec.file_name);
+    if !path.is_file() {
+        return Err(format!(
+            "model `{}` is not downloaded ({})",
+            spec.id,
+            path.display()
+        ));
+    }
+    // Verify the pinned SHA-256 again before loading (defence in depth).
+    models::verify_file(&path, spec).map_err(|e| format!("model verification failed: {e}"))?;
+    let mut config = SttConfig::new(&path);
+    config.language = settings.language.clone();
+    config.flash_attn = true;
+    config.n_threads = Some(8);
+    if settings.vad
+        && let Some(vad_spec) = models::find_model("silero-v6.2.0")
+    {
+        let vad_path = models_dir.join(vad_spec.file_name);
+        if vad_path.is_file() {
+            config.vad = Some(VadConfig::new(vad_path));
+        }
+    }
+    SttEngine::new(config).map_err(|e| e.to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_session(
+    app: &AppHandle,
+    rx: &Receiver<WorkerCommand>,
+    settings: &mut Settings,
+    engine: &mut Option<SttEngine>,
+    converter: &Converter,
+    models_dir: &Path,
+    test_wav: Option<&Path>,
+    warm: &mut Option<WarmMic>,
+) -> SessionEnd {
+    if engine.is_none() {
+        load_and_warm(app, settings, models_dir, engine);
+        if engine.is_none() {
+            emit_pill(app, "error", "Model not ready", 0.0);
+            show_pill(app);
+            hide_pill_later(app);
+            return SessionEnd::Done { reload: false };
+        }
+    }
+
+    // Test hook: use a WAV file instead of the microphone (see scripts/e2e-test.ps1).
+    if let Some(path) = test_wav {
+        crate::debug::log(&format!("record_session (test wav) start: {}", path.display()));
+        show_pill(app);
+        emit_pill(app, "recording", "Listening...", 0.0);
+        set_status(app, "Recording", "Listening...", engine.is_some());
+        loop {
+            match rx.recv() {
+                Ok(WorkerCommand::StopAndTranscribe) => {
+                    match hinglish_core::audio::read_wav_16k_mono(path) {
+                        Ok(samples) => {
+                            let duration_s = samples.len() as f64 / 16_000.0;
+                            let audio = RecordedAudio {
+                                samples,
+                                device_name: "test-wav".to_string(),
+                                device_rate: 16_000,
+                                device_channels: 1,
+                                duration_s,
+                            };
+                            transcribe_and_inject(app, engine, converter, settings, audio);
+                        }
+                        Err(e) => {
+                            set_status(
+                                app,
+                                "Error",
+                                &format!("Test WAV error: {e}"),
+                                engine.is_some(),
+                            );
+                            emit_pill(app, "error", "Test WAV error", 0.0);
+                            hide_pill_later(app);
+                        }
+                    }
+                    break;
+                }
+                Ok(WorkerCommand::Cancel) => {
+                    set_status(app, "Idle", "Cancelled", engine.is_some());
+                    emit_pill(app, "idle", "Cancelled", 0.0);
+                    hide_pill_later(app);
+                    break;
+                }
+                Ok(WorkerCommand::ReloadSettings(new_settings)) => {
+                    *settings = new_settings;
+                }
+                Ok(WorkerCommand::StartRecording) => {}
+                Err(_) => return SessionEnd::Exit,
+            }
+        }
+        return SessionEnd::Done { reload: false };
+    }
+
+    // Prefer the already-open ("warm") stream: it has no startup latency. If it is missing,
+    // stale or dead (Bluetooth sleep/disconnect), open a fresh stream and wait for the first
+    // callback before telling the user we are listening.
+    let (rec, warm_start) = match warm.take() {
+        Some(w) if w.rec.is_alive() => {
+            crate::debug::log("record_session (mic warm) start");
+            w.rec.begin();
+            (w.rec, true)
+        }
+        Some(w) => {
+            crate::debug::log("warm mic stale; reopening");
+            drop(w);
+            match open_fresh_mic(app, settings, engine) {
+                Some(r) => (r, false),
+                None => return SessionEnd::Done { reload: false },
+            }
+        }
+        None => match open_fresh_mic(app, settings, engine) {
+            Some(r) => (r, false),
+            None => return SessionEnd::Done { reload: false },
+        },
+    };
+
+    show_pill(app);
+    if warm_start {
+        emit_pill(app, "recording", "Listening...", 0.0);
+        set_status(app, "Recording", "Listening...", engine.is_some());
+    } else {
+        // Show the pill immediately, but only switch to "Listening..." once the audio stream
+        // is actually delivering samples. Opening a Bluetooth/WASAPI input can take ~0.5-1.5 s;
+        // if we showed "Listening..." before the first callback, the user would start speaking
+        // and the first word(s) would be lost.
+        emit_pill(app, "recording", "Starting mic...", 0.0);
+        set_status(app, "Recording", "Starting mic...", engine.is_some());
+        let mic_started = Instant::now();
+        while rec.captured_seconds() <= 0.0 && mic_started.elapsed() < Duration::from_millis(2500) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        crate::debug::log(&format!(
+            "mic ready after {} ms (captured={:.2}s)",
+            mic_started.elapsed().as_millis(),
+            rec.captured_seconds()
+        ));
+        emit_pill(app, "recording", "Listening...", 0.0);
+        set_status(app, "Recording", "Listening...", engine.is_some());
+    }
+
+    let mut rec = Some(rec);
+    let mut reload_after = false;
+    let mut warm_invalid = false;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(WorkerCommand::StopAndTranscribe) => {
+                if let Some(r) = rec.take() {
+                    // Short hangover after the key release so the last syllable is not clipped
+                    // (plan review §3: 200-300 ms; VAD trims any trailing silence).
+                    std::thread::sleep(Duration::from_millis(250));
+                    finish_recording(app, r, engine, converter, settings, warm);
+                }
+                break;
+            }
+            Ok(WorkerCommand::Cancel) => {
+                if let Some(r) = rec.take() {
+                    r.pause();
+                    *warm = Some(WarmMic {
+                        rec: r,
+                        idle_since: Instant::now(),
+                    });
+                }
+                set_status(app, "Idle", "Cancelled", engine.is_some());
+                emit_pill(app, "idle", "Cancelled", 0.0);
+                hide_pill_later(app);
+                break;
+            }
+            Ok(WorkerCommand::ReloadSettings(new_settings)) => {
+                if engine_affecting_changed(settings, &new_settings) {
+                    reload_after = true;
+                }
+                if settings.max_seconds != new_settings.max_seconds {
+                    warm_invalid = true;
+                }
+                *settings = new_settings;
+            }
+            Ok(WorkerCommand::StartRecording) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(r) = &rec {
+                    let level = r.level();
+                    emit_pill(app, "recording", "Listening...", level);
+                    if r.captured_seconds() >= settings.max_seconds as f32
+                        && let Some(r) = rec.take()
+                    {
+                        finish_recording(app, r, engine, converter, settings, warm);
+                        break;
+                    }
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return SessionEnd::Exit,
+        }
+    }
+    if warm_invalid {
+        *warm = None;
+    }
+    SessionEnd::Done {
+        reload: reload_after,
+    }
+}
+
+/// Open a fresh microphone stream and show the error pill if that fails.
+fn open_fresh_mic(
+    app: &AppHandle,
+    settings: &Settings,
+    engine: &Option<SttEngine>,
+) -> Option<Recorder> {
+    crate::debug::log("record_session (mic) start");
+    match Recorder::start(None, settings.max_seconds as f32) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            crate::debug::log(&format!("recorder error: {e}"));
+            set_status(
+                app,
+                "Error",
+                &format!("Microphone error: {e}"),
+                engine.is_some(),
+            );
+            emit_pill(app, "error", "Microphone error", 0.0);
+            show_pill(app);
+            hide_pill_later(app);
+            None
+        }
+    }
+}
+
+fn finish_recording(
+    app: &AppHandle,
+    rec: Recorder,
+    engine: &mut Option<SttEngine>,
+    converter: &Converter,
+    settings: &Settings,
+    warm: &mut Option<WarmMic>,
+) {
+    match rec.end() {
+        Ok(audio) => {
+            // Keep the stream open for the next dictation (it is released after the idle
+            // timeout in the worker loop).
+            *warm = Some(WarmMic {
+                rec,
+                idle_since: Instant::now(),
+            });
+            transcribe_and_inject(app, engine, converter, settings, audio);
+        }
+        Err(e) => {
+            crate::debug::log(&format!("recording end error: {e}"));
+            set_status(
+                app,
+                "Error",
+                &format!("Recording failed: {e}"),
+                engine.is_some(),
+            );
+            emit_pill(app, "error", "Recording failed", 0.0);
+            hide_pill_later(app);
+        }
+    }
+}
+
+fn transcribe_and_inject(
+    app: &AppHandle,
+    engine: &mut Option<SttEngine>,
+    converter: &Converter,
+    settings: &Settings,
+    audio: RecordedAudio,
+) {
+    let Some(engine) = engine.as_mut() else {
+        emit_pill(app, "error", "Model not ready", 0.0);
+        hide_pill_later(app);
+        return;
+    };
+
+    emit_pill(app, "transcribing", "Transcribing...", 0.0);
+    set_status(app, "Transcribing", "Transcribing...", true);
+
+    let transcript = match engine.transcribe(&audio.samples) {
+        Ok(t) => t,
+        Err(e) => {
+            crate::debug::log(&format!("transcribe error: {e}"));
+            set_status(app, "Error", &format!("Transcription failed: {e}"), true);
+            emit_pill(app, "error", "Transcription failed", 0.0);
+            hide_pill_later(app);
+            return;
+        }
+    };
+    crate::debug::log(&format!(
+        "transcribed: audio={:.2}s rms={:.4} vad={:?} raw_chars={} elapsed_ms={:.0}",
+        audio.duration_s,
+        hinglish_core::audio::rms(&audio.samples),
+        transcript.vad_segments,
+        transcript.text.chars().count(),
+        transcript.elapsed_ms
+    ));
+    crate::debug::log_text(&format!("raw: {}", transcript.text));
+
+    if transcript.text.trim().is_empty() {
+        set_status(app, "Idle", "No speech detected", true);
+        emit_pill(app, "idle", "No speech detected", 0.0);
+        hide_pill_later(app);
+        return;
+    }
+
+    let roman = converter.convert(&transcript.text);
+    let final_text = sanitize::sanitize(&roman);
+    crate::debug::log_text(&format!("roman: {roman}"));
+    crate::debug::log_text(&format!("final: {final_text}"));
+    let _ = app.emit_to(
+        "settings",
+        "dictation-result",
+        DictationResult {
+            raw: transcript.text.clone(),
+            roman: roman.clone(),
+            final_text: final_text.clone(),
+        },
+    );
+
+    if final_text.is_empty() {
+        set_status(app, "Idle", "Nothing to type", true);
+        emit_pill(app, "idle", "Nothing to type", 0.0);
+        hide_pill_later(app);
+        return;
+    }
+
+    emit_pill(app, "injecting", "Typing...", 0.0);
+    set_status(app, "Injecting", "Typing...", true);
+
+    let fg = foreground::foreground_info();
+    crate::debug::log(&format!(
+        "injecting: mode={} chars={} fg={:?} title={:?}",
+        settings.injection_mode,
+        final_text.chars().count(),
+        fg.as_ref().map(|f| f.exe_name.as_str()),
+        fg.as_ref().map(|f| f.title.as_str())
+    ));
+    match injector::inject(&final_text, &settings.injection_mode, &settings.blocklist) {
+        Ok(()) => {
+            crate::debug::log("inject ok");
+            if let Ok(mut history) = app.state::<AppState>().history.lock() {
+                history.record(&final_text, fg.map(|f| f.window));
+            }
+            set_status(app, "Idle", "Done", true);
+            emit_pill(app, "idle", "Done", 0.0);
+        }
+        Err(e) => {
+            let msg = e.user_message();
+            crate::debug::log(&format!("inject error: {msg}"));
+            set_status(app, "Error", &msg, true);
+            emit_pill(app, "error", &msg, 0.0);
+        }
+    }
+    hide_pill_later(app);
+}
+
+fn set_status(app: &AppHandle, state: &str, message: &str, model_ready: bool) {
+    let app_state = app.state::<AppState>();
+    let snapshot = {
+        let Ok(mut s) = app_state.status.lock() else {
+            return;
+        };
+        s.state = state.to_string();
+        s.message = message.to_string();
+        s.model_ready = model_ready;
+        s.clone()
+    };
+    let _ = app.emit_to("settings", "status-changed", snapshot);
+}
+
+fn emit_pill(app: &AppHandle, state: &str, message: &str, level: f32) {
+    let _ = app.emit_to(
+        "pill",
+        "pill-status",
+        PillStatus {
+            state: state.to_string(),
+            message: message.to_string(),
+            level,
+        },
+    );
+}
+
+fn show_pill(app: &AppHandle) {
+    app.state::<AppState>()
+        .pill_generation
+        .fetch_add(1, Ordering::SeqCst);
+    if let Some(w) = app.get_webview_window("pill") {
+        let _ = w.show();
+    }
+}
+
+fn hide_pill(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("pill") {
+        let _ = w.hide();
+    }
+}
+
+fn hide_pill_later(app: &AppHandle) {
+    let generation = app
+        .state::<AppState>()
+        .pill_generation
+        .load(Ordering::SeqCst);
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("pill-hide".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            // Only hide if the pill was not shown again in the meantime.
+            if app
+                .state::<AppState>()
+                .pill_generation
+                .load(Ordering::SeqCst)
+                == generation
+            {
+                hide_pill(&app);
+            }
+        });
+}

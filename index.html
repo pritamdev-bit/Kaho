@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hinglish Voice Agent — Settings</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body class="settings">
+    <main>
+      <header>
+        <h1>Hinglish Voice Agent</h1>
+        <p id="status" class="status">Loading…</p>
+      </header>
+
+      <section>
+        <h2>Dictation</h2>
+        <label>
+          Push-to-talk hotkey
+          <input id="hotkey" type="text" placeholder="Ctrl+Alt+Space" />
+        </label>
+        <label>
+          Model
+          <select id="model"></select>
+        </label>
+        <label>
+          Language
+          <select id="language">
+            <option value="hi">Hindi + English (hi) — recommended</option>
+            <option value="auto">Auto-detect (hi/en) — slower, best for pure English</option>
+            <option value="en">English (en)</option>
+          </select>
+        </label>
+        <label>
+          Maximum recording length (seconds)
+          <input id="max-seconds" type="number" min="5" max="120" step="1" />
+        </label>
+        <label class="row">
+          <input id="vad" type="checkbox" />
+          Voice activity detection (reject silence)
+        </label>
+      </section>
+
+      <section>
+        <h2>Injection</h2>
+        <label>
+          Mode
+          <select id="injection-mode">
+            <option value="type">Type directly (recommended)</option>
+            <option value="paste">Clipboard paste (fallback)</option>
+          </select>
+        </label>
+        <label>
+          Blocked apps (one name fragment per line)
+          <textarea id="blocklist" rows="3" placeholder="keepass&#10;1password"></textarea>
+        </label>
+      </section>
+
+      <section>
+        <h2>Privacy</h2>
+        <label class="row">
+          <input id="history-enabled" type="checkbox" />
+          Keep history on disk (opt-in, off by default)
+        </label>
+        <p class="hint">
+          Audio and transcripts stay in memory. The only network request is the one-time model
+          download. History is off by default.
+        </p>
+      </section>
+
+      <div class="actions">
+        <button id="save" type="button">Save settings</button>
+        <span id="save-result" class="hint"></span>
+      </div>
+
+      <section>
+        <h2>Scratchpad (last dictation)</h2>
+        <div class="scratch">
+          <div><span class="label">Raw</span><pre id="raw"></pre></div>
+          <div><span class="label">Roman</span><pre id="roman"></pre></div>
+          <div><span class="label">Final</span><pre id="final"></pre></div>
+        </div>
+        <p class="hint">Memory only — cleared when this window hides or closes.</p>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "Settings window: core event/window APIs and the app commands it needs.",
+  "windows": ["settings"],
+  "permissions": [
+    "core:default",
+    "allow-get-status",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-list-models",
+    "allow-download-model",
+    "allow-delete-model",
+    "allow-quit-app"
+  ]
+}

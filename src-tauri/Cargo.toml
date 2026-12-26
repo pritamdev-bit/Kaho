@@ -1,0 +1,42 @@
+[package]
+name = "hinglish-voice-agent"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+
+[lib]
+name = "hinglish_voice_agent_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+vulkan = ["hinglish-core/vulkan"]
+metal = ["hinglish-core/metal"]
+cuda = ["hinglish-core/cuda"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-global-shortcut = "2.4.1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+tempfile = { workspace = true }
+hinglish-core = { path = "../crates/core" }
+enigo = "0.6.1"
+arboard = { version = "3.7.0", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_Threading",
+    "Win32_Security",
+] }

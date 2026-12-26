@@ -1,0 +1,11 @@
+/target
+/models
+/node_modules
+/dist
+/.agents
+/skills-lock.json
+/src-tauri/gen
+/crates/bench/recordings/*
+!/crates/bench/recordings/.gitkeep
+/crates/bench/report/*
+!/crates/bench/report/.gitkeep

@@ -1,0 +1,27 @@
+[package]
+name = "hinglish-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+vulkan = ["whisper-rs/vulkan"]
+metal = ["whisper-rs/metal"]
+cuda = ["whisper-rs/cuda"]
+
+[dependencies]
+whisper-rs.workspace = true
+zeroize.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+tempfile.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+cpal.workspace = true
+rubato.workspace = true
+audioadapter-buffers.workspace = true
+hound.workspace = true
+unicode-normalization.workspace = true

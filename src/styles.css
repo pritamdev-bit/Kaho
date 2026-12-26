@@ -1,0 +1,231 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --panel: #171a21;
+  --border: #2a2f3a;
+  --text: #e6e8ee;
+  --muted: #9aa3b2;
+  --accent: #7c9cff;
+  --danger: #ff6b6b;
+  --ok: #4ade80;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body.settings {
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+
+body.settings main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+}
+
+body.settings h1 {
+  font-size: 20px;
+  margin: 0 0 4px;
+}
+
+body.settings h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
+body.settings header {
+  margin-bottom: 20px;
+}
+
+body.settings .status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+body.settings section {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+body.settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--text);
+}
+
+body.settings label.row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+body.settings input[type="text"],
+body.settings input[type="number"],
+body.settings select,
+body.settings textarea {
+  background: #0f1218;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  width: 100%;
+}
+
+body.settings textarea {
+  resize: vertical;
+}
+
+body.settings .hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+body.settings .actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+body.settings button {
+  background: var(--accent);
+  color: #0b0e14;
+  border: none;
+  border-radius: 6px;
+  padding: 9px 16px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.settings button:hover {
+  filter: brightness(1.08);
+}
+
+body.settings .scratch {
+  display: grid;
+  gap: 10px;
+}
+
+body.settings .scratch .label {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+body.settings pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: #0f1218;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 20px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+}
+
+/* Pill window */
+body.pill {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+.pill-root {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: rgba(15, 17, 21, 0.94);
+  border: 1px solid rgba(124, 156, 255, 0.35);
+  color: #e6e8ee;
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.pill-root .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+}
+
+.pill-root[data-state="recording"] .dot {
+  background: var(--danger);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.pill-root[data-state="transcribing"] .dot,
+.pill-root[data-state="injecting"] .dot {
+  background: var(--accent);
+}
+
+.pill-root[data-state="error"] .dot {
+  background: var(--danger);
+}
+
+.pill-root .pill-text {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pill-root .level {
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.pill-root .level-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--ok);
+  transition: width 60ms linear;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
