@@ -1,4 +1,4 @@
-# Hinglish Voice Typing App: Revised Project Plan
+# Kaho (कaho) — Hinglish Voice Typing: Revised Project Plan
 
 Tauri v2 + Rust, fully local, Roman-script output
 

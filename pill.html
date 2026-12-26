@@ -3,15 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hinglish Voice Agent — Pill</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <title>कaho</title>
     <link rel="icon" type="image/png" href="/icon-128.png" />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body class="pill">
-    <div id="pill" class="pill-root" data-state="idle">
-      <span class="dot"></span>
+    <div id="pill" class="pill-root" data-state="idle" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
       <span id="pill-text" class="pill-text">Ready</span>
-      <span class="level"><span id="pill-level" class="level-fill"></span></span>
+      <span class="level" aria-hidden="true"><span id="pill-level" class="level-fill"></span></span>
     </div>
     <script type="module" src="/src/pill.ts"></script>
   </body>

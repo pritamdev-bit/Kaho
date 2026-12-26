@@ -1,8 +1,8 @@
-# Hinglish Voice Typing App
+# Kaho (कaho) — Hinglish Voice Typing
 
-Local, offline-first Hinglish (Hindi + English) voice typing for the desktop: hold a global
-push-to-talk hotkey, speak, release, and get casual Roman-script text at the active cursor.
-Built with Tauri v2 + Rust and local Whisper inference.
+Kaho is a local, offline-first Hinglish (Hindi + English) voice typing app for the desktop:
+hold a global push-to-talk key, speak, release, and get casual Roman-script text at the active
+cursor. Built with Tauri v2 + Rust and local Whisper inference.
 
 ## Status
 
@@ -138,6 +138,8 @@ WAV file instead of the microphone when recording starts; `HINGLISH_TEST_TARGET_
 injection refuse unless that executable is foreground (safety for automated tests);
 `HINGLISH_TEST_HOTKEY` overrides the PTT binding for a test run without changing saved
 settings; `HINGLISH_TEST_WORD_BANK="from=to;from2=to2"` overrides the word bank for a test run;
+`HINGLISH_TEST_SETTINGS=<file>` makes the app use a throwaway settings file (E2E scripts use
+this so the user's saved word bank/hotkey/model do not affect test results);
 `HINGLISH_DEBUG_LOG=<file>` writes lifecycle events (never transcript text or audio);
 `HINGLISH_DEBUG_TEXT=1` additionally logs raw/roman/final text for diagnosing conversion or
 typing issues.

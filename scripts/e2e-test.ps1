@@ -83,6 +83,7 @@ function Stop-TestProcesses {
     Remove-Item Env:HINGLISH_TEST_TARGET_EXE -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_TEST_HOTKEY -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_TEST_WORD_BANK -ErrorAction SilentlyContinue
+    Remove-Item Env:HINGLISH_TEST_SETTINGS -ErrorAction SilentlyContinue
 }
 
 try {
@@ -107,6 +108,9 @@ try {
     }
     $env:HINGLISH_DEBUG_LOG = $debugLog
     $env:HINGLISH_TEST_TARGET_EXE = "pwsh.exe"
+    $testSettings = Join-Path $env:TEMP "hinglish-e2e-settings.json"
+    Remove-Item $testSettings -ErrorAction SilentlyContinue
+    $env:HINGLISH_TEST_SETTINGS = $testSettings
     if ($Combo) {
         $env:HINGLISH_TEST_HOTKEY = "Ctrl+Alt+Space"
     } else {

@@ -252,8 +252,8 @@ fn record_session(
     if let Some(path) = test_wav {
         crate::debug::log(&format!("record_session (test wav) start: {}", path.display()));
         show_pill(app);
-        emit_pill(app, "recording", "Listening...", 0.0);
-        set_status(app, "Recording", "Listening...", engine.is_some());
+        emit_pill(app, "recording", "Listening…", 0.0);
+        set_status(app, "Recording", "Listening…", engine.is_some());
         loop {
             match rx.recv() {
                 Ok(WorkerCommand::StopAndTranscribe) => {
@@ -323,15 +323,15 @@ fn record_session(
 
     show_pill(app);
     if warm_start {
-        emit_pill(app, "recording", "Listening...", 0.0);
-        set_status(app, "Recording", "Listening...", engine.is_some());
+        emit_pill(app, "recording", "Listening…", 0.0);
+        set_status(app, "Recording", "Listening…", engine.is_some());
     } else {
-        // Show the pill immediately, but only switch to "Listening..." once the audio stream
+        // Show the pill immediately, but only switch to "Listening…" once the audio stream
         // is actually delivering samples. Opening a Bluetooth/WASAPI input can take ~0.5-1.5 s;
-        // if we showed "Listening..." before the first callback, the user would start speaking
+        // if we showed "Listening…" before the first callback, the user would start speaking
         // and the first word(s) would be lost.
-        emit_pill(app, "recording", "Starting mic...", 0.0);
-        set_status(app, "Recording", "Starting mic...", engine.is_some());
+        emit_pill(app, "recording", "Starting mic…", 0.0);
+        set_status(app, "Recording", "Starting mic…", engine.is_some());
         let mic_started = Instant::now();
         while rec.captured_seconds() <= 0.0 && mic_started.elapsed() < Duration::from_millis(2500) {
             std::thread::sleep(Duration::from_millis(10));
@@ -341,8 +341,8 @@ fn record_session(
             mic_started.elapsed().as_millis(),
             rec.captured_seconds()
         ));
-        emit_pill(app, "recording", "Listening...", 0.0);
-        set_status(app, "Recording", "Listening...", engine.is_some());
+        emit_pill(app, "recording", "Listening…", 0.0);
+        set_status(app, "Recording", "Listening…", engine.is_some());
     }
 
     let mut rec = Some(rec);
@@ -385,7 +385,7 @@ fn record_session(
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(r) = &rec {
                     let level = r.level();
-                    emit_pill(app, "recording", "Listening...", level);
+                    emit_pill(app, "recording", "Listening…", level);
                     if r.captured_seconds() >= settings.max_seconds as f32
                         && let Some(r) = rec.take()
                     {
@@ -475,8 +475,8 @@ fn transcribe_and_inject(
         return;
     };
 
-    emit_pill(app, "transcribing", "Transcribing...", 0.0);
-    set_status(app, "Transcribing", "Transcribing...", true);
+    emit_pill(app, "transcribing", "Transcribing…", 0.0);
+    set_status(app, "Transcribing", "Transcribing…", true);
 
     let transcript = match engine.transcribe(&audio.samples) {
         Ok(t) => t,
@@ -529,8 +529,8 @@ fn transcribe_and_inject(
         return;
     }
 
-    emit_pill(app, "injecting", "Typing...", 0.0);
-    set_status(app, "Injecting", "Typing...", true);
+    emit_pill(app, "injecting", "Typing…", 0.0);
+    set_status(app, "Injecting", "Typing…", true);
 
     let fg = foreground::foreground_info();
     crate::debug::log(&format!(

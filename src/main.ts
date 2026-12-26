@@ -79,9 +79,9 @@ async function load() {
   $<HTMLInputElement>("max-seconds").value = String(settings.max_seconds);
   $<HTMLInputElement>("vad").checked = settings.vad;
   $<HTMLSelectElement>("injection-mode").value = settings.injection_mode;
-  $<HTMLTextAreaElement>("blocklist").value = settings.blocklist.join("\n");
+  $<HTMLTextAreaElement>("blocklist").value = (settings.blocklist ?? []).join("\n");
   $<HTMLInputElement>("history-enabled").checked = settings.history_enabled;
-  $<HTMLTextAreaElement>("word-bank").value = settings.word_bank
+  $<HTMLTextAreaElement>("word-bank").value = (settings.word_bank ?? [])
     .map((e) => (e.to ? `${e.from} = ${e.to}` : `${e.from} =`))
     .join("\n");
 
@@ -92,13 +92,14 @@ async function load() {
     if (m.kind !== "whisper") continue;
     const opt = document.createElement("option");
     opt.value = m.id;
-    opt.textContent = `${m.id} (${m.size_mb.toFixed(0)} MB)${m.installed ? "" : " — not downloaded"}`;
+    opt.textContent = `${m.id} (${m.size_mb.toFixed(0)}\u00A0MB)${m.installed ? "" : " — not downloaded"}`;
     select.appendChild(opt);
   }
   select.value = settings.model;
 }
 
 $("save").addEventListener("click", async () => {
+  const saveButton = $<HTMLButtonElement>("save");
   const wordBank = parseWordBank($<HTMLTextAreaElement>("word-bank").value);
   const settings: Settings = {
     hotkey: $<HTMLSelectElement>("hotkey").value.trim(),
@@ -114,15 +115,23 @@ $("save").addEventListener("click", async () => {
     history_enabled: $<HTMLInputElement>("history-enabled").checked,
     word_bank: wordBank.entries,
   };
+  saveButton.disabled = true;
+  saveButton.textContent = "Saving…";
   try {
-    await invoke("save_settings", { settings });
+    const saved = await invoke<Settings>("save_settings", { settings });
+    $<HTMLTextAreaElement>("word-bank").value = (saved.word_bank ?? [])
+      .map((e) => (e.to ? `${e.from} = ${e.to}` : `${e.from} =`))
+      .join("\n");
     $("save-result").textContent =
       wordBank.ignored > 0
         ? `Saved. ${wordBank.ignored} line(s) ignored (use wrong = correct).`
         : "Saved.";
     renderStatus(await invoke<Status>("get_status"));
   } catch (e) {
-    $("save-result").textContent = `Error: ${String(e)}`;
+    $("save-result").textContent = `Could not save: ${String(e)}`;
+  } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = "Save Settings";
   }
 });
 
@@ -141,5 +150,6 @@ listen<Status>("status-changed", (event) => renderStatus(event.payload));
 listen("scratchpad-clear", clearScratchpad);
 
 load().catch((e) => {
-  $("status").textContent = `Error: ${String(e)}`;
+  $("status").textContent = `Could not load settings: ${String(e)}`;
+  $("save-result").textContent = `Could not load settings: ${String(e)}`;
 });

@@ -159,7 +159,12 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let models_dir = resolve_models_dir(&handle);
-            let settings_path = handle.path().app_data_dir()?.join("settings.json");
+            // Test hook: use a throwaway settings file so E2E runs are not affected by the
+            // user's saved word bank / hotkey / model choices.
+            let settings_path = match std::env::var("HINGLISH_TEST_SETTINGS") {
+                Ok(p) if !p.trim().is_empty() => PathBuf::from(p),
+                _ => handle.path().app_data_dir()?.join("settings.json"),
+            };
             let mut settings = settings::load_settings(&settings_path);
             // Test hook: override the PTT binding without touching the saved settings.
             if let Ok(test_hotkey) = std::env::var("HINGLISH_TEST_HOTKEY")
@@ -226,7 +231,7 @@ pub fn run() {
                 .ok_or("missing default window icon")?;
             TrayIconBuilder::with_id("main")
                 .icon(icon)
-                .tooltip("Hinglish Voice Agent")
+                .tooltip("कaho — Hinglish Voice Typing")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -253,9 +258,12 @@ pub fn run() {
                 eprintln!("failed to register cancel shortcut: {e}");
             }
 
-            // Pill: click-through and bottom-centre of the primary monitor, just above the
-            // taskbar, so the "Starting mic..." -> "Listening..." state is actually visible.
+            // Pill: click-through, fully transparent webview background (otherwise Windows
+            // paints a grey rectangle around the rounded pill) and bottom-centre of the primary
+            // monitor, just above the taskbar, so the "Starting mic…" -> "Listening…" state is
+            // actually visible.
             if let Some(pill) = app.get_webview_window("pill") {
+                let _ = pill.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
                 let _ = pill.set_ignore_cursor_events(true);
                 if let Ok(Some(monitor)) = pill.primary_monitor() {
                     let scale = monitor.scale_factor();

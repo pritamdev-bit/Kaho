@@ -106,6 +106,7 @@ function Stop-TestProcesses {
     Remove-Item Env:HINGLISH_TEST_WAV -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_DEBUG_LOG -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_TEST_TARGET_EXE -ErrorAction SilentlyContinue
+    Remove-Item Env:HINGLISH_TEST_SETTINGS -ErrorAction SilentlyContinue
 }
 
 try {
@@ -125,6 +126,9 @@ try {
     $env:HINGLISH_TEST_WAV = $wavPath
     $env:HINGLISH_DEBUG_LOG = $debugLog
     $env:HINGLISH_TEST_TARGET_EXE = "Notepad.exe"
+    $testSettings = Join-Path $env:TEMP "hinglish-e2e-settings.json"
+    Remove-Item $testSettings -ErrorAction SilentlyContinue
+    $env:HINGLISH_TEST_SETTINGS = $testSettings
     $app = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
     Start-Sleep -Seconds $StartupWaitSeconds
 

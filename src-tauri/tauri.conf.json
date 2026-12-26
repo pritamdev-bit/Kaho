@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Hinglish Voice Agent",
+  "productName": "Kaho",
   "version": "0.1.0",
   "identifier": "com.hinglish.voiceagent",
   "build": {
@@ -13,16 +13,19 @@
     "windows": [
       {
         "label": "settings",
-        "title": "Hinglish Voice Agent — Settings",
-        "width": 720,
-        "height": 780,
+        "title": "कaho — Settings",
+        "width": 1000,
+        "height": 840,
+        "minWidth": 720,
+        "minHeight": 600,
         "resizable": true,
         "visible": true,
-        "focus": true
+        "focus": true,
+        "backgroundColor": "#000000"
       },
       {
         "label": "pill",
-        "title": "Hinglish Voice Agent",
+        "title": "कaho",
         "url": "pill.html",
         "width": 180,
         "height": 44,
@@ -34,7 +37,8 @@
         "skipTaskbar": true,
         "focus": false,
         "focusable": false,
-        "visible": false
+        "visible": false,
+        "backgroundColor": "#00000000"
       }
     ],
     "security": {

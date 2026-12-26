@@ -3,113 +3,154 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hinglish Voice Agent — Settings</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <title>कaho — Settings</title>
     <link rel="icon" type="image/png" href="/icon-128.png" />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body class="settings">
-    <main>
+    <a class="skip-link" href="#main">Skip to settings</a>
+    <main id="main">
       <header>
-        <img class="app-logo" src="/icon-128.png" alt="" width="56" height="56" />
+        <img
+          class="app-logo"
+          src="/icon-128.png"
+          alt=""
+          width="56"
+          height="56"
+          fetchpriority="high"
+        />
         <div class="header-text">
-          <h1>Hinglish Voice Agent</h1>
-          <p id="status" class="status">Loading…</p>
+          <div class="title-row">
+            <h1 translate="no">कaho</h1>
+            <span class="tagline">Hinglish voice typing</span>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
         </div>
       </header>
 
-      <section>
-        <h2>Dictation</h2>
-        <label>
-          Push-to-talk key (hold while speaking)
-          <select id="hotkey">
-            <option value="RightCtrl">Right Ctrl — hold 1 key (recommended)</option>
-            <option value="RightAlt">Right Alt — hold 1 key</option>
-            <option value="F8">F8 — hold 1 key</option>
-            <option value="F9">F9 — hold 1 key</option>
-            <option value="Ctrl+Alt+Space">Ctrl + Alt + Space — hold 3 keys</option>
-          </select>
-        </label>
-        <p class="hint">
-          Hold the key while speaking, release to transcribe. Single keys are not blocked from
-          other apps; Right Ctrl is the safest choice.
-        </p>
-        <label>
-          Model
-          <select id="model"></select>
-        </label>
-        <label>
-          Language
-          <select id="language">
-            <option value="hi">Hindi + English (hi) — recommended</option>
-            <option value="auto">Auto-detect (hi/en) — slower, best for pure English</option>
-            <option value="en">English (en)</option>
-          </select>
-        </label>
-        <label>
-          Maximum recording length (seconds)
-          <input id="max-seconds" type="number" min="5" max="120" step="1" />
-        </label>
-        <label class="row">
-          <input id="vad" type="checkbox" />
-          Voice activity detection (reject silence)
-        </label>
-      </section>
+      <div class="settings-grid">
+        <div class="settings-col">
+          <section aria-labelledby="dictation-heading">
+            <h2 id="dictation-heading">Dictation</h2>
+            <label>
+              Push-to-talk key (hold while speaking)
+              <select id="hotkey" name="hotkey" autocomplete="off">
+                <option value="RightCtrl">Right Ctrl — hold 1 key (recommended)</option>
+                <option value="RightAlt">Right Alt — hold 1 key</option>
+                <option value="F8">F8 — hold 1 key</option>
+                <option value="F9">F9 — hold 1 key</option>
+                <option value="Ctrl+Alt+Space">Ctrl + Alt + Space — hold 3 keys</option>
+              </select>
+            </label>
+            <p class="hint">
+              Hold while speaking; release to transcribe. Single keys are not blocked from other
+              apps — Right Ctrl is safest.
+            </p>
+            <label>
+              Model
+              <select id="model" name="model" autocomplete="off"></select>
+            </label>
+            <label>
+              Language
+              <select id="language" name="language" autocomplete="off">
+                <option value="hi">Hindi + English (hi) — recommended</option>
+                <option value="auto">Auto-detect (hi/en) — slower, best for pure English</option>
+                <option value="en">English (en)</option>
+              </select>
+            </label>
+            <label>
+              Maximum recording length (seconds)
+              <input
+                id="max-seconds"
+                name="max_seconds"
+                type="number"
+                inputmode="numeric"
+                min="5"
+                max="120"
+                step="1"
+                autocomplete="off"
+              />
+            </label>
+            <label class="row">
+              <input id="vad" name="vad" type="checkbox" />
+              Voice activity detection (reject silence)
+            </label>
+          </section>
 
-      <section>
-        <h2>Word bank</h2>
-        <p class="hint">
-          Fix words the model often misspells. One pair per line:
-          <code>wrong = correct</code> (or <code>wrong -&gt; correct</code>). Phrases work too,
-          e.g. <code>do tin = 2-3</code>. Leave the right side empty to delete a word.
-        </p>
-        <textarea
-          id="word-bank"
-          rows="6"
-          placeholder="kaaphi = kaafi&#10;nahin = nahi&#10;do tin = 2-3"
-        ></textarea>
-      </section>
-
-      <section>
-        <h2>Injection</h2>
-        <label>
-          Mode
-          <select id="injection-mode">
-            <option value="type">Type directly (recommended)</option>
-            <option value="paste">Clipboard paste (fallback)</option>
-          </select>
-        </label>
-        <label>
-          Blocked apps (one name fragment per line)
-          <textarea id="blocklist" rows="3" placeholder="keepass&#10;1password"></textarea>
-        </label>
-      </section>
-
-      <section>
-        <h2>Privacy</h2>
-        <label class="row">
-          <input id="history-enabled" type="checkbox" />
-          Keep history on disk (opt-in, off by default)
-        </label>
-        <p class="hint">
-          Audio and transcripts stay in memory. The only network request is the one-time model
-          download. History is off by default.
-        </p>
-      </section>
-
-      <div class="actions">
-        <button id="save" type="button">Save settings</button>
-        <span id="save-result" class="hint"></span>
-      </div>
-
-      <section>
-        <h2>Scratchpad (last dictation)</h2>
-        <div class="scratch">
-          <div><span class="label">Raw</span><pre id="raw"></pre></div>
-          <div><span class="label">Roman</span><pre id="roman"></pre></div>
-          <div><span class="label">Final</span><pre id="final"></pre></div>
+          <section aria-labelledby="word-bank-heading">
+            <h2 id="word-bank-heading">Word Bank</h2>
+            <p class="hint">
+              One pair per line: <code>wrong = correct</code> (or <code>wrong -&gt; correct</code>).
+              Phrases work too, e.g. <code>do tin = 2-3</code>. Empty right side deletes.
+            </p>
+            <textarea
+              id="word-bank"
+              name="word_bank"
+              rows="5"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="kaaphi = kaafi&#10;nahin = nahi&#10;do tin = 2-3"
+            ></textarea>
+          </section>
         </div>
-        <p class="hint">Memory only — cleared when this window hides or closes.</p>
-      </section>
+
+        <div class="settings-col">
+          <section aria-labelledby="injection-heading">
+            <h2 id="injection-heading">Injection</h2>
+            <label>
+              Mode
+              <select id="injection-mode" name="injection_mode" autocomplete="off">
+                <option value="type">Type directly (recommended)</option>
+                <option value="paste">Clipboard paste (fallback)</option>
+              </select>
+            </label>
+            <label>
+              Blocked apps (one name fragment per line)
+              <textarea
+                id="blocklist"
+                name="blocklist"
+                rows="3"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="keepass&#10;1password"
+              ></textarea>
+            </label>
+          </section>
+
+          <section aria-labelledby="privacy-heading">
+            <h2 id="privacy-heading">Privacy</h2>
+            <label class="row">
+              <input id="history-enabled" name="history_enabled" type="checkbox" />
+              Keep history on disk (opt-in, off by default)
+            </label>
+            <p class="hint">
+              Audio and transcripts stay in memory. The only network request is the one-time
+              model download. History is off by default.
+            </p>
+          </section>
+
+          <div class="actions">
+            <button id="save" type="button">Save Settings</button>
+            <span id="save-result" class="hint" role="status" aria-live="polite"></span>
+          </div>
+
+          <section aria-labelledby="scratchpad-heading">
+            <h2 id="scratchpad-heading">Scratchpad (Last Dictation)</h2>
+            <div class="scratch">
+              <div><span class="label">Raw</span><pre id="raw"></pre></div>
+              <div><span class="label">Roman</span><pre id="roman"></pre></div>
+              <div>
+                <span class="label">Final</span><pre id="final" aria-live="polite"></pre>
+              </div>
+            </div>
+            <p class="hint">Memory only — cleared when this window hides or closes.</p>
+          </section>
+        </div>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

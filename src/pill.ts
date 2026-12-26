@@ -9,8 +9,8 @@ const level = document.getElementById("pill-level") as HTMLElement;
 function render(s: PillStatus) {
   root.dataset.state = s.state;
   text.textContent = s.message;
-  const pct = Math.max(0, Math.min(1, s.level || 0)) * 100;
-  level.style.width = `${pct}%`;
+  const levelScale = Math.max(0, Math.min(1, s.level || 0));
+  level.style.transform = `scaleX(${levelScale})`;
 }
 
 listen<PillStatus>("pill-status", (event) => render(event.payload));
