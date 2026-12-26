@@ -23,6 +23,17 @@ fn cancel_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Escape)
 }
 
+fn undo_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyZ)
+}
+
+/// Clear the last-dictation buffer (zeroizes the stored text) on quit paths.
+pub(crate) fn clear_history(app: &tauri::AppHandle) {
+    if let Ok(mut history) = app.state::<AppState>().history.lock() {
+        history.clear();
+    }
+}
+
 /// Poll the single-key PTT binding (e.g. hold Right Ctrl). Windows' `RegisterHotKey` cannot
 /// register a modifier key on its own, so a 10 ms `GetAsyncKeyState` poll is used instead.
 fn spawn_ptt_poll(app: tauri::AppHandle) {
@@ -143,6 +154,10 @@ pub fn run() {
                         && event.state == ShortcutState::Pressed
                     {
                         let _ = tx.try_send(WorkerCommand::Cancel);
+                    } else if shortcut == &undo_shortcut()
+                        && event.state == ShortcutState::Pressed
+                    {
+                        let _ = tx.try_send(WorkerCommand::UndoLast);
                     }
                 })
                 .build(),
@@ -241,7 +256,10 @@ pub fn run() {
                             let _ = w.set_focus();
                         }
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        clear_history(app);
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .build(app)?;
@@ -256,6 +274,9 @@ pub fn run() {
             }
             if let Err(e) = gs.register(cancel_shortcut()) {
                 eprintln!("failed to register cancel shortcut: {e}");
+            }
+            if let Err(e) = gs.register(undo_shortcut()) {
+                eprintln!("failed to register undo shortcut: {e}");
             }
 
             // Pill: click-through, fully transparent webview background (otherwise Windows

@@ -22,6 +22,7 @@ pub enum InjectError {
     /// Test-only guard (`HINGLISH_TEST_TARGET_EXE`): the foreground app is not the expected
     /// E2E target, so injection is refused instead of typing into an unrelated window.
     TestTargetMismatch(String),
+    Clipboard(String),
     Enigo(String),
 }
 
@@ -35,13 +36,19 @@ impl InjectError {
             InjectError::ModifiersStuck => "Release Ctrl/Alt and try again".to_string(),
             InjectError::OwnWindow => "Refusing to type into the app's own window".to_string(),
             InjectError::TestTargetMismatch(exe) => format!("Test target mismatch: {exe}"),
+            InjectError::Clipboard(e) => format!("Clipboard: {e}"),
             InjectError::Enigo(e) => format!("Typing failed: {e}"),
         }
     }
 }
 
 /// Inject already-sanitised text into the foreground window.
-pub fn inject(text: &str, mode: &str, blocklist: &[String]) -> Result<(), InjectError> {
+pub fn inject(
+    text: &str,
+    mode: &str,
+    blocklist: &[String],
+    paste_delay_ms: u64,
+) -> Result<(), InjectError> {
     if text.is_empty() {
         return Err(InjectError::Empty);
     }
@@ -92,7 +99,7 @@ pub fn inject(text: &str, mode: &str, blocklist: &[String]) -> Result<(), Inject
     if mode == "paste" {
         let mut enigo =
             Enigo::new(&EnigoSettings::default()).map_err(|e| InjectError::Enigo(e.to_string()))?;
-        return paste_via_clipboard(&mut enigo, text);
+        return paste_via_clipboard(&mut enigo, text, paste_delay_ms);
     }
 
     // 4. Windows 11 Notepad (WinUI / RichEditD2DPT) corrupts rapid KEYEVENTF_UNICODE
@@ -155,6 +162,24 @@ fn type_via_wm_char(text: &str) -> Result<bool, InjectError> {
     }
 }
 
+/// Send `count` Backspace key presses (used by undo last dictation).
+pub fn send_backspaces(count: usize) -> Result<(), InjectError> {
+    if count == 0 {
+        return Ok(());
+    }
+    let mut enigo =
+        Enigo::new(&EnigoSettings::default()).map_err(|e| InjectError::Enigo(e.to_string()))?;
+    for i in 0..count {
+        enigo
+            .key(Key::Backspace, Direction::Click)
+            .map_err(|e| InjectError::Enigo(e.to_string()))?;
+        if i % 20 == 19 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    Ok(())
+}
+
 /// Type text in small chunks with a short pause between them. Sending hundreds of Unicode
 /// events in one `SendInput` call can overwhelm slower apps (Word, terminals, remote desktops)
 /// and drop or reorder characters. Before each chunk we also re-check that no modifier key
@@ -175,19 +200,31 @@ fn type_in_chunks(enigo: &mut Enigo, text: &str) -> Result<(), InjectError> {
     Ok(())
 }
 
-/// Clipboard fallback: back up the text clipboard, paste, then restore the previous text.
+/// Clipboard fallback: write the text with Windows clipboard-history/cloud exclusion formats,
+/// paste, then restore the previous text only if the clipboard sequence number is unchanged.
 ///
-/// TODO(security): on Windows use raw Win32 clipboard calls with the
-/// `ExcludeClipboardContentFromMonitorProcessing` / `CanIncludeInClipboardHistory=0` /
-/// `CanUploadToCloudClipboard=0` formats and restore only when `GetClipboardSequenceNumber`
-/// is unchanged (plan.md §9.5). This basic version is only for the fallback path.
-fn paste_via_clipboard(enigo: &mut Enigo, text: &str) -> Result<(), InjectError> {
-    let mut clipboard =
-        arboard::Clipboard::new().map_err(|e| InjectError::Enigo(e.to_string()))?;
-    let previous = clipboard.get_text().ok();
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|e| InjectError::Enigo(e.to_string()))?;
+/// If the clipboard currently holds non-text data (image, files, …) we refuse instead of
+/// destroying it with a text-only backup (plan.md §9.5).
+fn paste_via_clipboard(
+    enigo: &mut Enigo,
+    text: &str,
+    delay_ms: u64,
+) -> Result<(), InjectError> {
+    #[cfg(windows)]
+    let backup =
+        win_clipboard::write_with_exclusions(text).map_err(InjectError::Clipboard)?;
+
+    #[cfg(not(windows))]
+    let (mut clipboard, previous) = {
+        let mut clipboard = arboard::Clipboard::new()
+            .map_err(|e| InjectError::Clipboard(e.to_string()))?;
+        let previous = clipboard.get_text().ok().map(zeroize::Zeroizing::new);
+        clipboard
+            .set_text(text.to_string())
+            .map_err(|e| InjectError::Clipboard(e.to_string()))?;
+        (clipboard, previous)
+    };
+
     std::thread::sleep(Duration::from_millis(80));
 
     #[cfg(target_os = "macos")]
@@ -195,21 +232,239 @@ fn paste_via_clipboard(enigo: &mut Enigo, text: &str) -> Result<(), InjectError>
     #[cfg(not(target_os = "macos"))]
     let modifier = Key::Control;
 
-    enigo
-        .key(modifier, Direction::Press)
-        .map_err(|e| InjectError::Enigo(e.to_string()))?;
-    let v = enigo
-        .key(Key::Unicode('v'), Direction::Click)
-        .map_err(|e| InjectError::Enigo(e.to_string()));
-    let release = enigo
-        .key(modifier, Direction::Release)
-        .map_err(|e| InjectError::Enigo(e.to_string()));
-    v?;
-    release?;
+    let paste_result = (|| -> Result<(), InjectError> {
+        enigo
+            .key(modifier, Direction::Press)
+            .map_err(|e| InjectError::Enigo(e.to_string()))?;
+        let v = enigo
+            .key(Key::Unicode('v'), Direction::Click)
+            .map_err(|e| InjectError::Enigo(e.to_string()));
+        let release = enigo
+            .key(modifier, Direction::Release)
+            .map_err(|e| InjectError::Enigo(e.to_string()));
+        v?;
+        release?;
+        Ok(())
+    })();
 
-    std::thread::sleep(Duration::from_millis(250));
-    if let Some(prev) = previous {
-        let _ = clipboard.set_text(prev);
+    // Give the target app time to read the clipboard before restoring it.
+    std::thread::sleep(Duration::from_millis(delay_ms));
+
+    #[cfg(windows)]
+    win_clipboard::restore_if_unchanged(backup);
+
+    #[cfg(not(windows))]
+    {
+        if let Some(prev) = previous {
+            let _ = clipboard.set_text(prev.to_string());
+        }
     }
-    Ok(())
+
+    paste_result
+}
+
+/// Raw Win32 clipboard access for the paste fallback (plan.md §9.5).
+#[cfg(windows)]
+mod win_clipboard {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL};
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
+        GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    };
+    use windows_sys::Win32::System::Memory::{
+        GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+    };
+    use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
+    use zeroize::Zeroizing;
+
+    const CF_TEXT: u32 = 1;
+    const CF_OEMTEXT: u32 = 7;
+    const CF_LOCALE: u32 = 16;
+
+    fn wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn open_clipboard() -> Result<(), String> {
+        for _ in 0..20 {
+            // SAFETY: OpenClipboard with a null owner is valid.
+            if unsafe { OpenClipboard(ptr::null_mut()) } != 0 {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        Err("could not open the clipboard (another app is using it)".to_string())
+    }
+
+    fn alloc_global(bytes: &[u8]) -> Result<HGLOBAL, String> {
+        // SAFETY: GlobalAlloc with GMEM_MOVEABLE and a non-zero size.
+        let h = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) };
+        if h.is_null() {
+            return Err("GlobalAlloc failed".to_string());
+        }
+        // SAFETY: h is a valid HGLOBAL; the pointer is valid until GlobalUnlock.
+        let p = unsafe { GlobalLock(h) };
+        if p.is_null() {
+            unsafe { GlobalFree(h) };
+            return Err("GlobalLock failed".to_string());
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(bytes.as_ptr(), p as *mut u8, bytes.len());
+            GlobalUnlock(h);
+        }
+        Ok(h)
+    }
+
+    fn set_format(format: u32, bytes: &[u8]) -> Result<(), String> {
+        let h = alloc_global(bytes)?;
+        // SAFETY: h is a valid movable global block; SetClipboardData takes ownership on success.
+        let res = unsafe { SetClipboardData(format, h) };
+        if res.is_null() {
+            unsafe { GlobalFree(h) };
+            return Err(format!("SetClipboardData({format}) failed"));
+        }
+        Ok(())
+    }
+
+    fn set_unicode_text(text: &str) -> Result<(), String> {
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        units.push(0);
+        // SAFETY: units is a live Vec<u16>; the slice is only read inside set_format.
+        let bytes =
+            unsafe { std::slice::from_raw_parts(units.as_ptr() as *const u8, units.len() * 2) };
+        set_format(CF_UNICODETEXT as u32, bytes)
+    }
+
+    fn set_dword(format: u32, value: u32) -> Result<(), String> {
+        set_format(format, &value.to_le_bytes())
+    }
+
+    fn read_unicode_text() -> Option<String> {
+        // SAFETY: GetClipboardData returns a HANDLE to global memory for the format.
+        let h = unsafe { GetClipboardData(CF_UNICODETEXT as u32) };
+        if h.is_null() {
+            return None;
+        }
+        // SAFETY: h is a valid HGLOBAL while the clipboard is open.
+        let p = unsafe { GlobalLock(h) };
+        if p.is_null() {
+            return None;
+        }
+        let size = unsafe { GlobalSize(h) };
+        if size < 2 {
+            unsafe { GlobalUnlock(h) };
+            return None;
+        }
+        // SAFETY: GlobalSize gives the byte size of the locked block.
+        let units = unsafe { std::slice::from_raw_parts(p as *const u16, size / 2) };
+        let len = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+        let text = String::from_utf16_lossy(&units[..len]);
+        unsafe { GlobalUnlock(h) };
+        Some(text)
+    }
+
+    fn exclusion_formats() -> (u32, u32, u32) {
+        // SAFETY: RegisterClipboardFormatW only reads the null-terminated wide string.
+        unsafe {
+            (
+                RegisterClipboardFormatW(wide("ExcludeClipboardContentFromMonitorProcessing").as_ptr()),
+                RegisterClipboardFormatW(wide("CanIncludeInClipboardHistory").as_ptr()),
+                RegisterClipboardFormatW(wide("CanUploadToCloudClipboard").as_ptr()),
+            )
+        }
+    }
+
+    fn has_non_text_formats(exclude: u32, history: u32, cloud: u32) -> bool {
+        let mut format = 0u32;
+        loop {
+            // SAFETY: EnumClipboardFormats(0) starts enumeration; pass the previous format to continue.
+            format = unsafe { EnumClipboardFormats(format) };
+            if format == 0 {
+                break;
+            }
+            let known = format == CF_UNICODETEXT as u32
+                || format == CF_TEXT
+                || format == CF_OEMTEXT
+                || format == CF_LOCALE
+                || (exclude != 0 && format == exclude)
+                || (history != 0 && format == history)
+                || (cloud != 0 && format == cloud);
+            if !known {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub struct Backup {
+        text: Option<Zeroizing<String>>,
+        seq_after_write: u32,
+    }
+
+    /// Write `text` with the Windows clipboard-history/cloud exclusion formats. Returns a backup
+    /// that can be restored if the clipboard sequence number is unchanged.
+    pub fn write_with_exclusions(text: &str) -> Result<Backup, String> {
+        let (exclude, history, cloud) = exclusion_formats();
+        open_clipboard()?;
+        let result = (|| -> Result<Option<Zeroizing<String>>, String> {
+            if has_non_text_formats(exclude, history, cloud) {
+                return Err("clipboard contains non-text data; not overwriting it".to_string());
+            }
+            let previous = read_unicode_text().map(Zeroizing::new);
+            // SAFETY: the clipboard is open; EmptyClipboard clears it.
+            if unsafe { EmptyClipboard() } == 0 {
+                return Err("EmptyClipboard failed".to_string());
+            }
+            if let Err(e) = set_unicode_text(text) {
+                if let Some(prev) = &previous {
+                    let _ = set_unicode_text(prev);
+                }
+                return Err(e);
+            }
+            if exclude != 0 {
+                let _ = set_dword(exclude, 1);
+            }
+            if history != 0 {
+                let _ = set_dword(history, 0);
+            }
+            if cloud != 0 {
+                let _ = set_dword(cloud, 0);
+            }
+            Ok(previous)
+        })();
+        // SAFETY: the clipboard was opened above.
+        unsafe { CloseClipboard() };
+        let previous = result?;
+        // Record the sequence number after closing the clipboard: the number can change when the
+        // clipboard is committed, and we must compare against the final value.
+        // SAFETY: GetClipboardSequenceNumber is safe to call at any time.
+        let seq_after_write = unsafe { GetClipboardSequenceNumber() };
+        Ok(Backup {
+            text: previous,
+            seq_after_write,
+        })
+    }
+
+    /// Restore the previous text only if nobody changed the clipboard since our write.
+    pub fn restore_if_unchanged(backup: Backup) {
+        // SAFETY: GetClipboardSequenceNumber is safe to call at any time.
+        if unsafe { GetClipboardSequenceNumber() } != backup.seq_after_write {
+            return;
+        }
+        if open_clipboard().is_err() {
+            return;
+        }
+        // SAFETY: the clipboard is open.
+        unsafe {
+            EmptyClipboard();
+            if let Some(text) = &backup.text {
+                let _ = set_unicode_text(text);
+            }
+            CloseClipboard();
+        }
+    }
 }

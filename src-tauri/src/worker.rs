@@ -148,8 +148,10 @@ fn worker_main(
                     load_and_warm(&app, &settings, &models_dir, &mut engine);
                 }
             }
+            Ok(WorkerCommand::UndoLast) => undo_last(&app),
             Ok(WorkerCommand::StopAndTranscribe) | Ok(WorkerCommand::Cancel) => {}
             Err(RecvTimeoutError::Timeout) => {
+                clear_history_if_focus_changed(&app);
                 if let Some(w) = &warm
                     && w.idle_since.elapsed() >= WARM_IDLE_TIMEOUT
                 {
@@ -164,6 +166,77 @@ fn worker_main(
 
 fn engine_affecting_changed(a: &Settings, b: &Settings) -> bool {
     a.model != b.model || a.language != b.language || a.vad != b.vad
+}
+
+/// Undo the last dictation by sending Backspaces, but only if the same window is still in front
+/// and the entry is recent (plan.md §9.8).
+fn undo_last(app: &AppHandle) {
+    let fg = foreground::foreground_info();
+    let current_window = fg.as_ref().map(|f| f.window);
+    let count = {
+        let state = app.state::<AppState>();
+        let Ok(mut history) = state.history.lock() else {
+            return;
+        };
+        history.take_undo_count(current_window, Duration::from_secs(60))
+    };
+    let Some(count) = count else {
+        crate::debug::log("undo: nothing to undo in this window");
+        set_status(app, "Error", "Nothing to undo here", true);
+        show_pill(app);
+        emit_pill(app, "error", "Nothing to undo here", 0.0);
+        hide_pill_later(app);
+        return;
+    };
+
+    // The undo chord (Ctrl+Alt+Z) may still be held; wait for modifiers to be released so the
+    // Backspaces are not turned into Ctrl+Backspace / Alt+Backspace.
+    let started = Instant::now();
+    while foreground::modifiers_down() && started.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    if foreground::modifiers_down() {
+        set_status(app, "Error", "Release Ctrl/Alt and try again", true);
+        show_pill(app);
+        emit_pill(app, "error", "Release Ctrl/Alt and try again", 0.0);
+        hide_pill_later(app);
+        return;
+    }
+
+    match injector::send_backspaces(count) {
+        Ok(()) => {
+            crate::debug::log(&format!("undo: sent {count} backspaces"));
+            set_status(app, "Idle", "Undone", true);
+            show_pill(app);
+            emit_pill(app, "idle", "Undone", 0.0);
+            hide_pill_later(app);
+        }
+        Err(e) => {
+            let msg = e.user_message();
+            crate::debug::log(&format!("undo error: {msg}"));
+            set_status(app, "Error", &msg, true);
+            show_pill(app);
+            emit_pill(app, "error", "Undo failed", 0.0);
+            hide_pill_later(app);
+        }
+    }
+}
+
+/// Clear the last-dictation buffer when the foreground window changes, so the text is not kept
+/// in memory longer than needed (plan.md §9.8).
+fn clear_history_if_focus_changed(app: &AppHandle) {
+    let current = foreground::foreground_info().map(|f| f.window);
+    let state = app.state::<AppState>();
+    let Ok(mut history) = state.history.lock() else {
+        return;
+    };
+    let Some(entry) = history.last() else {
+        return;
+    };
+    if entry.window().is_some() && entry.window() != current {
+        history.clear();
+        crate::debug::log("history cleared on focus change");
+    }
 }
 
 fn load_and_warm(
@@ -291,7 +364,7 @@ fn record_session(
                 Ok(WorkerCommand::ReloadSettings(new_settings)) => {
                     *settings = new_settings;
                 }
-                Ok(WorkerCommand::StartRecording) => {}
+                Ok(WorkerCommand::StartRecording) | Ok(WorkerCommand::UndoLast) => {}
                 Err(_) => return SessionEnd::Exit,
             }
         }
@@ -381,7 +454,7 @@ fn record_session(
                 }
                 *settings = new_settings;
             }
-            Ok(WorkerCommand::StartRecording) => {}
+            Ok(WorkerCommand::StartRecording) | Ok(WorkerCommand::UndoLast) => {}
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(r) = &rec {
                     let level = r.level();
@@ -540,7 +613,12 @@ fn transcribe_and_inject(
         fg.as_ref().map(|f| f.exe_name.as_str()),
         fg.as_ref().map(|f| f.title.as_str())
     ));
-    match injector::inject(&final_text, &settings.injection_mode, &settings.blocklist) {
+    match injector::inject(
+        &final_text,
+        &settings.injection_mode,
+        &settings.blocklist,
+        settings.paste_delay_ms as u64,
+    ) {
         Ok(()) => {
             crate::debug::log("inject ok");
             if let Ok(mut history) = app.state::<AppState>().history.lock() {

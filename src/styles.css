@@ -518,7 +518,7 @@ body.settings button:active {
 }
 
 body.settings button:disabled {
-  cursor: progress;
+  cursor: not-allowed;
   filter: saturate(0.6) brightness(0.85);
   transform: none;
 }
@@ -554,6 +554,256 @@ body.settings pre {
   font-size: 13px;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ------------------------------------------------------------------ */
+/* Model manager dialog                                                */
+/* ------------------------------------------------------------------ */
+
+body.settings .field {
+  margin-bottom: 10px;
+}
+
+body.settings .field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px;
+  gap: 10px;
+  align-items: start;
+  margin-bottom: 10px;
+}
+
+body.settings .field-row label {
+  margin-bottom: 0;
+}
+
+body.settings .field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+body.settings .field-head label {
+  margin: 0;
+}
+
+body.settings .link-button {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--silver-70);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+body.settings .link-button:hover {
+  color: #ffffff;
+  border-color: var(--silver-18);
+  background: rgba(225, 225, 225, 0.06);
+  transform: none;
+  filter: none;
+  box-shadow: none;
+}
+
+body.settings .link-button:active {
+  transform: translateY(1px);
+}
+
+body.settings button.secondary {
+  background: linear-gradient(180deg, #3a3a3a 0%, #1b1b1b 50%, #0a0a0a 100%);
+  color: var(--silver);
+  border-color: var(--silver-30);
+  text-shadow: 0 1px 1px #000000;
+  box-shadow:
+    inset 0 1px 0 rgba(225, 225, 225, 0.18),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.7),
+    0 3px 8px rgba(0, 0, 0, 0.5);
+}
+
+body.settings button.secondary:hover {
+  background: linear-gradient(180deg, #4a4a4a 0%, #242424 50%, #111111 100%);
+  color: #ffffff;
+}
+
+body.settings button.secondary:active {
+  background: linear-gradient(180deg, #111111 0%, #242424 50%, #3a3a3a 100%);
+}
+
+.model-dialog {
+  width: min(760px, calc(100vw - 48px));
+  max-height: min(82vh, 740px);
+  padding: 0;
+  border-radius: 16px;
+  border: 1px solid var(--silver-30);
+  background:
+    linear-gradient(
+      155deg,
+      rgba(225, 225, 225, 0.09) 0%,
+      rgba(225, 225, 225, 0.02) 30%,
+      rgba(0, 0, 0, 0.2) 100%
+    ),
+    var(--panel);
+  color: var(--silver);
+  box-shadow:
+    inset 0 1px 0 rgba(225, 225, 225, 0.25),
+    0 24px 60px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+}
+
+.model-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.model-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid var(--silver-10);
+}
+
+.dialog-head h2 {
+  margin-bottom: 6px;
+}
+
+.dialog-head .hint {
+  margin: 0;
+}
+
+.icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  border: 1px solid var(--silver-18);
+  background: var(--recessed);
+  color: var(--silver);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(225, 225, 225, 0.12),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.7);
+}
+
+.icon-button:hover {
+  border-color: var(--silver-50);
+  color: #ffffff;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--silver);
+  outline-offset: 2px;
+}
+
+.model-list {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.model-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--silver-18);
+  background:
+    linear-gradient(180deg, rgba(225, 225, 225, 0.05), rgba(0, 0, 0, 0.15)),
+    var(--panel);
+  box-shadow: inset 0 1px 0 rgba(225, 225, 225, 0.12);
+}
+
+.model-card.active {
+  border-color: rgba(225, 225, 225, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(225, 225, 225, 0.2),
+    0 0 12px rgba(225, 225, 225, 0.08);
+}
+
+.model-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.model-name {
+  font-weight: 700;
+  color: var(--silver);
+}
+
+.model-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--silver-50);
+}
+
+.model-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11px;
+  color: var(--silver-50);
+}
+
+.model-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.model-actions button {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.model-progress {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  border: 1px solid var(--silver-18);
+  border-radius: 3px;
+  background: #000000;
+  overflow: hidden;
+}
+
+.model-progress::-webkit-progress-bar {
+  background: #000000;
+}
+
+.model-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #6a6a6a 0%, #e1e1e1 55%, #ffffff 75%, #9a9a9a 100%);
+}
+
+.dialog-foot {
+  padding: 10px 20px 14px;
+  border-top: 1px solid var(--silver-10);
+  min-height: 20px;
 }
 
 /* ------------------------------------------------------------------ */

@@ -2,14 +2,16 @@
 //! capability ACL (see `build.rs` + `capabilities/`) already prevents the pill from calling
 //! them, and this is defence in depth.
 
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use hinglish_core::models;
 
 use crate::hotkey::PttKey;
 use crate::settings as settings_io;
-use crate::state::{AppState, ModelInfo, Settings, StatusInfo, WorkerCommand};
+use crate::state::{
+    AppState, ModelDownloadProgress, ModelInfo, Settings, StatusInfo, WorkerCommand,
+};
 
 fn ensure_settings_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "settings" {
@@ -103,6 +105,19 @@ pub fn save_settings(
     Ok(settings)
 }
 
+fn model_recommendation(id: &str) -> &'static str {
+    match id {
+        "apex-hinglish-q8_0" => "Recommended — best Hinglish accuracy (GPU, ~4 GB VRAM)",
+        "large-v3-turbo-q8_0" => "Fallback — needs the Devanagari→Roman converter (GPU)",
+        "large-v3-turbo-q5_0" => "Smaller turbo fallback (GPU)",
+        "large-v3-q5_0" => "Quality mode — slower, ~1.2 GB RAM (GPU)",
+        "medium-q8_0" => "CPU-only — slower (~8 s for 5 s audio)",
+        "small-q8_0" => "CPU-only fallback — lower accuracy",
+        "base-q8_0" | "tiny-q8_0" => "Tiny/CPU — lowest accuracy, for testing",
+        _ => "",
+    }
+}
+
 #[tauri::command]
 pub fn list_models(window: WebviewWindow, state: State<AppState>) -> Result<Vec<ModelInfo>, String> {
     ensure_settings_window(&window)?;
@@ -119,6 +134,9 @@ pub fn list_models(window: WebviewWindow, state: State<AppState>) -> Result<Vec<
                 models::ModelKind::Vad => "vad",
             }
             .to_string(),
+            url: m.url.to_string(),
+            sha256: m.sha256.chars().take(12).collect(),
+            recommendation: model_recommendation(m.id).to_string(),
         })
         .collect())
 }
@@ -132,8 +150,19 @@ pub async fn download_model(
     ensure_settings_window(&window)?;
     let spec = models::find_model(&id).ok_or_else(|| format!("unknown model id `{id}`"))?;
     let dir = state.models_dir.clone();
+    let progress_window = window.clone();
+    let model_id = spec.id.to_string();
     let path = tauri::async_runtime::spawn_blocking(move || {
-        models::download_model(spec, &dir, |_, _| {})
+        models::download_model(spec, &dir, |downloaded, total| {
+            let _ = progress_window.emit(
+                "model-download-progress",
+                ModelDownloadProgress {
+                    id: model_id.clone(),
+                    downloaded,
+                    total,
+                },
+            );
+        })
     })
     .await
     .map_err(|e| format!("download task failed: {e}"))?
@@ -159,6 +188,7 @@ pub fn delete_model(
 #[tauri::command]
 pub fn quit_app(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_settings_window(&window)?;
+    crate::clear_history(&app);
     app.exit(0);
     Ok(())
 }

@@ -21,6 +21,7 @@ param(
     [switch]$HideSettings,
     [switch]$UseMic,
     [switch]$Combo,
+    [switch]$Paste,
     [string]$WordBank = "",
     [switch]$ExpectEmpty
 )
@@ -111,6 +112,9 @@ try {
     $testSettings = Join-Path $env:TEMP "hinglish-e2e-settings.json"
     Remove-Item $testSettings -ErrorAction SilentlyContinue
     $env:HINGLISH_TEST_SETTINGS = $testSettings
+    if ($Paste) {
+        Set-Content -Path $testSettings -Value '{"injection_mode":"paste","paste_delay_ms":250}' -Encoding utf8
+    }
     if ($Combo) {
         $env:HINGLISH_TEST_HOTKEY = "Ctrl+Alt+Space"
     } else {

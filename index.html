@@ -52,10 +52,13 @@
               Hold while speaking; release to transcribe. Single keys are not blocked from other
               apps — Right Ctrl is safest.
             </p>
-            <label>
-              Model
+            <div class="field">
+              <div class="field-head">
+                <label for="model">Model</label>
+                <button id="manage-models" type="button" class="link-button">Manage Models</button>
+              </div>
               <select id="model" name="model" autocomplete="off"></select>
-            </label>
+            </div>
             <label>
               Language
               <select id="language" name="language" autocomplete="off">
@@ -104,13 +107,29 @@
         <div class="settings-col">
           <section aria-labelledby="injection-heading">
             <h2 id="injection-heading">Injection</h2>
-            <label>
-              Mode
-              <select id="injection-mode" name="injection_mode" autocomplete="off">
-                <option value="type">Type directly (recommended)</option>
-                <option value="paste">Clipboard paste (fallback)</option>
-              </select>
-            </label>
+            <div class="field-row">
+              <label>
+                Mode
+                <select id="injection-mode" name="injection_mode" autocomplete="off">
+                  <option value="type">Type directly (recommended)</option>
+                  <option value="paste">Clipboard paste (fallback)</option>
+                </select>
+              </label>
+              <label>
+                Paste delay (ms)
+                <input
+                  id="paste-delay"
+                  name="paste_delay_ms"
+                  type="number"
+                  inputmode="numeric"
+                  min="50"
+                  max="2000"
+                  step="10"
+                  autocomplete="off"
+                />
+              </label>
+            </div>
+            <p class="hint">Wait after Ctrl+V before restoring the clipboard.</p>
             <label>
               Blocked apps (one name fragment per line)
               <textarea
@@ -146,11 +165,37 @@
                 <span class="label">Final</span><pre id="final" aria-live="polite"></pre>
               </div>
             </div>
-            <p class="hint">Memory only — cleared when this window hides or closes.</p>
+            <p class="hint">
+              Undo: <code>Ctrl+Alt+Z</code> (same window, 60 s) · Memory only — cleared on hide.
+            </p>
           </section>
         </div>
       </div>
     </main>
+
+    <dialog id="model-dialog" class="model-dialog" aria-labelledby="model-dialog-title">
+      <div class="dialog-head">
+        <div>
+          <h2 id="model-dialog-title">Model Manager</h2>
+          <p class="hint">
+            Download models here. Every file is verified against its pinned SHA-256 before use.
+          </p>
+        </div>
+        <button
+          id="model-dialog-close"
+          type="button"
+          class="icon-button"
+          aria-label="Close model manager"
+        >
+          ×
+        </button>
+      </div>
+      <div id="model-list" class="model-list"></div>
+      <div class="dialog-foot">
+        <span id="model-dialog-status" class="hint" role="status" aria-live="polite"></span>
+      </div>
+    </dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

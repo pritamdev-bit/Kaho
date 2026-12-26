@@ -18,10 +18,10 @@ cursor. Built with Tauri v2 + Rust and local Whisper inference.
   `hinglish-bench pipeline` command (record → VAD → STT → convert → sanitise → print).
 - **Phase 3 — Tauri shell: first working version.** Settings window, non-focusable pill,
   tray (Settings / Quit), single-instance, push-to-talk (`Right Ctrl` by default, or a combo
-  such as `Ctrl+Alt+Space`) and cancel (`Ctrl+Alt+Esc`) shortcuts, AppManifest ACL +
-  per-window capabilities, strict CSP, worker
-  thread, direct typing via enigo with blocklist / UIPI pre-check / modifier wait, basic
-  clipboard fallback, settings persistence, scratchpad.
+  such as `Ctrl+Alt+Space`), cancel (`Ctrl+Alt+Esc`) and undo (`Ctrl+Alt+Z`) shortcuts,
+  AppManifest ACL + per-window capabilities, strict CSP, worker thread, direct typing via
+  enigo with blocklist / UIPI pre-check / modifier wait, hardened clipboard fallback, model
+  manager, word bank, settings persistence, scratchpad.
 
 ## Documents
 
@@ -63,6 +63,17 @@ npm run build          # builds dist/ (settings + pill pages)
   its own. The key is not consumed, so pick one that does not conflict with your apps; Right
   Ctrl is the safest choice.
 - **Ctrl+Alt+Esc** cancels a recording/transcription.
+- **Ctrl+Alt+Z** undoes the last dictation (sends Backspaces) only if the same window is still
+  foreground and the dictation is less than 60 s old.
+- **Settings → Manage Models** opens the model manager: download / re-download / delete models
+  with live progress, size, licence, short SHA-256 and a hardware recommendation. The active
+  model cannot be deleted until you switch to another model and save. Every download is
+  SHA-256 verified before use.
+- **Clipboard paste fallback** (Injection → Mode → Clipboard paste) uses raw Win32 clipboard
+  calls: it sets `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`
+  and `CanUploadToCloudClipboard=0`, restores the previous text only if the clipboard sequence
+  number is unchanged, and refuses to overwrite non-text clipboard data (images, files). Paste
+  delay is configurable (default 250 ms).
 - Default model is `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman Hinglish
   output directly, correct English spellings). `large-v3-turbo-q8_0` + the Devanagari→Roman
   converter is still selectable in Settings.
@@ -114,6 +125,12 @@ cargo test --release --workspace
 
 # Word bank applied to the final text (das -> 10).
 .\scripts\e2e-test.ps1 -WordBank "das=10" -Expected "Kal morning 10 baje meeting hai."
+
+# Clipboard paste fallback (uses a throwaway settings file with injection_mode=paste).
+.\scripts\e2e-test.ps1 -Paste
+
+# Undo last dictation (same-window undo + refusal in a different window).
+.\scripts\e2e-undo.ps1
 
 # Silence must type nothing (VAD gate).
 .\scripts\e2e-test.ps1 -Wav crates\bench\recordings\silence_01.wav -ExpectEmpty

@@ -21,6 +21,8 @@ pub struct Settings {
     pub max_seconds: u32,
     pub vad: bool,
     pub injection_mode: String,
+    /// How long to wait after Ctrl+V before restoring the previous clipboard (ms).
+    pub paste_delay_ms: u32,
     pub blocklist: Vec<String>,
     pub history_enabled: bool,
     /// User-defined replacements applied to the final transcript (wrong -> correct).
@@ -36,6 +38,7 @@ impl Default for Settings {
             max_seconds: 60,
             vad: true,
             injection_mode: "type".to_string(),
+            paste_delay_ms: 250,
             blocklist: vec![
                 "keepass".to_string(),
                 "1password".to_string(),
@@ -65,6 +68,7 @@ impl Settings {
         if self.injection_mode != "type" && self.injection_mode != "paste" {
             self.injection_mode = "type".to_string();
         }
+        self.paste_delay_ms = self.paste_delay_ms.clamp(50, 2000);
         self.blocklist = self
             .blocklist
             .into_iter()
@@ -124,6 +128,17 @@ pub struct ModelInfo {
     pub installed: bool,
     pub licence: String,
     pub kind: String,
+    pub url: String,
+    /// Short form (first 12 hex chars) of the pinned SHA-256.
+    pub sha256: String,
+    pub recommendation: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelDownloadProgress {
+    pub id: String,
+    pub downloaded: u64,
+    pub total: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +146,7 @@ pub enum WorkerCommand {
     StartRecording,
     StopAndTranscribe,
     Cancel,
+    UndoLast,
     ReloadSettings(Settings),
 }
 
