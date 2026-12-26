@@ -135,6 +135,12 @@ mod imp {
                 .any(|&vk| (GetAsyncKeyState(vk) as u16 & 0x8000) != 0)
         }
     }
+
+    /// True while the given virtual key is physically held down.
+    pub fn key_down(vk: u16) -> bool {
+        // SAFETY: GetAsyncKeyState is safe to call with any virtual-key code.
+        unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+    }
 }
 
 #[cfg(not(windows))]
@@ -152,6 +158,10 @@ mod imp {
     pub fn modifiers_down() -> bool {
         false
     }
+
+    pub fn key_down(_vk: u16) -> bool {
+        false
+    }
 }
 
-pub use imp::{current_integrity, foreground_info, modifiers_down};
+pub use imp::{current_integrity, foreground_info, key_down, modifiers_down};

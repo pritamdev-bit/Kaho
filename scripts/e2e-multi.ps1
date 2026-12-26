@@ -33,7 +33,7 @@ public static class NativeInput {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-    public const byte VK_CONTROL = 0x11, VK_MENU = 0x12, VK_SPACE = 0x20, VK_A = 0x41, VK_DELETE = 0x2E;
+    public const byte VK_CONTROL = 0x11, VK_MENU = 0x12, VK_SPACE = 0x20, VK_A = 0x41, VK_DELETE = 0x2E, VK_RCONTROL = 0xA3;
     public const uint KEYUP = 0x0002;
     public static void Down(byte vk) { keybd_event(vk, (byte)MapVirtualKey(vk, 0), 0, UIntPtr.Zero); }
     public static void Up(byte vk) { keybd_event(vk, (byte)MapVirtualKey(vk, 0), KEYUP, UIntPtr.Zero); }
@@ -97,13 +97,10 @@ try {
         Start-Sleep -Milliseconds 300
 
         $holdMs = if ($UseMic) { 2000 } else { 1200 }
-        [NativeInput]::Down([NativeInput]::VK_CONTROL)
-        [NativeInput]::Down([NativeInput]::VK_MENU)
-        [NativeInput]::Down([NativeInput]::VK_SPACE)
+        # Default PTT binding is the single Right Ctrl key.
+        [NativeInput]::Down([NativeInput]::VK_RCONTROL)
         Start-Sleep -Milliseconds $holdMs
-        [NativeInput]::Up([NativeInput]::VK_SPACE)
-        [NativeInput]::Up([NativeInput]::VK_MENU)
-        [NativeInput]::Up([NativeInput]::VK_CONTROL)
+        [NativeInput]::Up([NativeInput]::VK_RCONTROL)
         Start-Sleep -Seconds 4
 
         $actual = ""

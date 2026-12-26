@@ -20,6 +20,7 @@ param(
     [int]$ModifierHoldMs = 0,
     [switch]$HideSettings,
     [switch]$UseMic,
+    [switch]$Combo,
     [switch]$ExpectEmpty
 )
 
@@ -50,7 +51,7 @@ public static class NativeInput {
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     public const uint WM_CLOSE = 0x0010;
     public static void CloseWindow(IntPtr hwnd) { PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }
-    public const byte VK_CONTROL = 0x11, VK_MENU = 0x12, VK_SPACE = 0x20;
+    public const byte VK_CONTROL = 0x11, VK_MENU = 0x12, VK_SPACE = 0x20, VK_RCONTROL = 0xA3;
     public const uint KEYUP = 0x0002;
     public static void Down(byte vk) { keybd_event(vk, (byte)MapVirtualKey(vk, 0), 0, UIntPtr.Zero); }
     public static void Up(byte vk) { keybd_event(vk, (byte)MapVirtualKey(vk, 0), KEYUP, UIntPtr.Zero); }
@@ -79,6 +80,7 @@ function Stop-TestProcesses {
     Remove-Item Env:HINGLISH_TEST_WAV -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_DEBUG_LOG -ErrorAction SilentlyContinue
     Remove-Item Env:HINGLISH_TEST_TARGET_EXE -ErrorAction SilentlyContinue
+    Remove-Item Env:HINGLISH_TEST_HOTKEY -ErrorAction SilentlyContinue
 }
 
 try {
@@ -103,6 +105,11 @@ try {
     }
     $env:HINGLISH_DEBUG_LOG = $debugLog
     $env:HINGLISH_TEST_TARGET_EXE = "pwsh.exe"
+    if ($Combo) {
+        $env:HINGLISH_TEST_HOTKEY = "Ctrl+Alt+Space"
+    } else {
+        Remove-Item Env:HINGLISH_TEST_HOTKEY -ErrorAction SilentlyContinue
+    }
     $app = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
     Start-Sleep -Seconds $StartupWaitSeconds
 
@@ -124,17 +131,24 @@ try {
         throw "Could not bring the E2E target to the foreground; aborting before typing"
     }
 
-    # 4. Hold PTT (Ctrl+Alt+Space), then release. With the real microphone, hold longer so the
+    # 4. Hold PTT, then release. Default binding is the single Right Ctrl key; -Combo tests
+    # Ctrl+Alt+Space via HINGLISH_TEST_HOTKEY. With the real microphone, hold longer so the
     # stream has time to start and capture a few seconds of room audio (use -ExpectEmpty).
     $holdMs = if ($UseMic) { 3000 } else { 1200 }
-    [NativeInput]::Down([NativeInput]::VK_CONTROL)
-    [NativeInput]::Down([NativeInput]::VK_MENU)
-    [NativeInput]::Down([NativeInput]::VK_SPACE)
-    Start-Sleep -Milliseconds $holdMs
-    [NativeInput]::Up([NativeInput]::VK_SPACE)
-    if ($ModifierHoldMs -gt 0) { Start-Sleep -Milliseconds $ModifierHoldMs }
-    [NativeInput]::Up([NativeInput]::VK_MENU)
-    [NativeInput]::Up([NativeInput]::VK_CONTROL)
+    if ($Combo) {
+        [NativeInput]::Down([NativeInput]::VK_CONTROL)
+        [NativeInput]::Down([NativeInput]::VK_MENU)
+        [NativeInput]::Down([NativeInput]::VK_SPACE)
+        Start-Sleep -Milliseconds $holdMs
+        [NativeInput]::Up([NativeInput]::VK_SPACE)
+        if ($ModifierHoldMs -gt 0) { Start-Sleep -Milliseconds $ModifierHoldMs }
+        [NativeInput]::Up([NativeInput]::VK_MENU)
+        [NativeInput]::Up([NativeInput]::VK_CONTROL)
+    } else {
+        [NativeInput]::Down([NativeInput]::VK_RCONTROL)
+        Start-Sleep -Milliseconds $holdMs
+        [NativeInput]::Up([NativeInput]::VK_RCONTROL)
+    }
 
     # 5. Wait for transcription + typing, then read the target text box.
     Start-Sleep -Seconds 4

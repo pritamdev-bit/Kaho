@@ -17,8 +17,9 @@ Built with Tauri v2 + Rust and local Whisper inference.
   engine wrapper, verified model downloader, sanitiser, state machine, undo history, and the
   `hinglish-bench pipeline` command (record → VAD → STT → convert → sanitise → print).
 - **Phase 3 — Tauri shell: first working version.** Settings window, non-focusable pill,
-  tray (Settings / Quit), single-instance, global push-to-talk (`Ctrl+Alt+Space`) and cancel
-  (`Ctrl+Alt+Esc`) shortcuts, AppManifest ACL + per-window capabilities, strict CSP, worker
+  tray (Settings / Quit), single-instance, push-to-talk (`Right Ctrl` by default, or a combo
+  such as `Ctrl+Alt+Space`) and cancel (`Ctrl+Alt+Esc`) shortcuts, AppManifest ACL +
+  per-window capabilities, strict CSP, worker
   thread, direct typing via enigo with blocklist / UIPI pre-check / modifier wait, basic
   clipboard fallback, settings persistence, scratchpad.
 
@@ -53,8 +54,14 @@ npm run build          # builds dist/ (settings + pill pages)
 ```
 
 - The settings window opens; closing it hides it to the tray (tray menu: Settings / Quit).
-- Hold **Ctrl+Alt+Space**, speak Hinglish, release. The pill shows Listening → Transcribing →
-  Typing, then the Roman text is typed into the focused window.
+- Hold **Right Ctrl** (default), speak Hinglish, release. The pill shows Listening →
+  Transcribing → Typing, then the Roman text is typed into the focused window. In Settings you
+  can switch the push-to-talk key to **Right Alt**, **F8**, **F9**, or the three-key combo
+  **Ctrl+Alt+Space**.
+- Single-key push-to-talk (Right Ctrl / Right Alt / F8 / F9) is watched with a 10 ms
+  `GetAsyncKeyState` poll because Windows' `RegisterHotKey` cannot register a modifier key on
+  its own. The key is not consumed, so pick one that does not conflict with your apps; Right
+  Ctrl is the safest choice.
 - **Ctrl+Alt+Esc** cancels a recording/transcription.
 - Default model is `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman Hinglish
   output directly, correct English spellings). `large-v3-turbo-q8_0` + the Devanagari→Roman
@@ -81,8 +88,11 @@ npm run build          # builds dist/ (settings + pill pages)
 cargo test --release --workspace
 
 # Full GUI path without speaking: launches a WinForms text box, starts the app with
-# HINGLISH_TEST_WAV, simulates holding Ctrl+Alt+Space, verifies the typed text.
+# HINGLISH_TEST_WAV, simulates holding the PTT key (Right Ctrl by default), verifies the text.
 .\scripts\e2e-test.ps1
+
+# Same test with the three-key combo binding (Ctrl+Alt+Space).
+.\scripts\e2e-test.ps1 -Combo
 
 # Silence must type nothing (VAD gate).
 .\scripts\e2e-test.ps1 -Wav crates\bench\recordings\silence_01.wav -ExpectEmpty
@@ -105,7 +115,8 @@ Notepad).
 Test hooks (environment variables, off by default): `HINGLISH_TEST_WAV` makes the worker use a
 WAV file instead of the microphone when recording starts; `HINGLISH_TEST_TARGET_EXE` makes
 injection refuse unless that executable is foreground (safety for automated tests);
-`HINGLISH_DEBUG_LOG=<file>` writes lifecycle events (never transcript text or audio);
+`HINGLISH_TEST_HOTKEY` overrides the PTT binding for a test run without changing saved
+settings; `HINGLISH_DEBUG_LOG=<file>` writes lifecycle events (never transcript text or audio);
 `HINGLISH_DEBUG_TEXT=1` additionally logs raw/roman/final text for diagnosing conversion or
 typing issues.
 

@@ -16,9 +16,19 @@
       <section>
         <h2>Dictation</h2>
         <label>
-          Push-to-talk hotkey
-          <input id="hotkey" type="text" placeholder="Ctrl+Alt+Space" />
+          Push-to-talk key (hold while speaking)
+          <select id="hotkey">
+            <option value="RightCtrl">Right Ctrl — hold 1 key (recommended)</option>
+            <option value="RightAlt">Right Alt — hold 1 key</option>
+            <option value="F8">F8 — hold 1 key</option>
+            <option value="F9">F9 — hold 1 key</option>
+            <option value="Ctrl+Alt+Space">Ctrl + Alt + Space — hold 3 keys</option>
+          </select>
         </label>
+        <p class="hint">
+          Hold the key while speaking, release to transcribe. Single keys are not blocked from
+          other apps; Right Ctrl is the safest choice.
+        </p>
         <label>
           Model
           <select id="model"></select>

@@ -42,7 +42,14 @@ async function load() {
   renderStatus(status);
 
   const settings = await invoke<Settings>("get_settings");
-  $<HTMLInputElement>("hotkey").value = settings.hotkey;
+  const hotkeySelect = $<HTMLSelectElement>("hotkey");
+  if (!Array.from(hotkeySelect.options).some((o) => o.value === settings.hotkey)) {
+    const opt = document.createElement("option");
+    opt.value = settings.hotkey;
+    opt.textContent = `Custom: ${settings.hotkey}`;
+    hotkeySelect.appendChild(opt);
+  }
+  hotkeySelect.value = settings.hotkey;
   $<HTMLSelectElement>("language").value = settings.language;
   $<HTMLInputElement>("max-seconds").value = String(settings.max_seconds);
   $<HTMLInputElement>("vad").checked = settings.vad;
@@ -65,7 +72,7 @@ async function load() {
 
 $("save").addEventListener("click", async () => {
   const settings: Settings = {
-    hotkey: $<HTMLInputElement>("hotkey").value.trim(),
+    hotkey: $<HTMLSelectElement>("hotkey").value.trim(),
     model: $<HTMLSelectElement>("model").value,
     language: $<HTMLSelectElement>("language").value,
     max_seconds: Number($<HTMLInputElement>("max-seconds").value) || 60,

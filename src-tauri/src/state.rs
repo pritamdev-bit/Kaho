@@ -5,9 +5,10 @@ use std::sync::mpsc::SyncSender;
 
 use hinglish_core::history::History;
 use serde::{Deserialize, Serialize};
-use tauri_plugin_global_shortcut::Shortcut;
 
-pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+use crate::hotkey::PttKey;
+
+pub const DEFAULT_HOTKEY: &str = "RightCtrl";
 pub const DEFAULT_MODEL: &str = "apex-hinglish-q8_0";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,7 +47,7 @@ impl Settings {
     /// Clamp and sanitise values loaded from disk or sent by the frontend.
     pub fn validate(mut self) -> Self {
         self.hotkey = self.hotkey.trim().to_string();
-        if self.hotkey.is_empty() || self.hotkey.parse::<Shortcut>().is_err() {
+        if crate::hotkey::parse_hotkey(&self.hotkey).is_err() {
             self.hotkey = DEFAULT_HOTKEY.to_string();
         }
         self.model = self.model.trim().to_string();
@@ -109,7 +110,7 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub status: Mutex<StatusInfo>,
     pub worker_tx: Mutex<Option<SyncSender<WorkerCommand>>>,
-    pub ptt_shortcut: Mutex<Shortcut>,
+    pub ptt_binding: Mutex<PttKey>,
     pub history: Mutex<History>,
     /// Incremented every time the pill is shown; a delayed hide only runs if it still matches.
     pub pill_generation: AtomicU64,

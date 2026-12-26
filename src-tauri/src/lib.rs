@@ -1,6 +1,7 @@
 mod commands;
 mod debug;
 mod foreground;
+mod hotkey;
 mod injector;
 mod settings;
 mod state;
@@ -22,8 +23,57 @@ fn cancel_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Escape)
 }
 
-fn default_ptt_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)
+/// Poll the single-key PTT binding (e.g. hold Right Ctrl). Windows' `RegisterHotKey` cannot
+/// register a modifier key on its own, so a 10 ms `GetAsyncKeyState` poll is used instead.
+fn spawn_ptt_poll(app: tauri::AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("ptt-poll".into())
+        .spawn(move || {
+            let mut was_down = false;
+            let mut last_vk: Option<u16> = None;
+            loop {
+                let vk = app
+                    .state::<AppState>()
+                    .ptt_binding
+                    .lock()
+                    .ok()
+                    .and_then(|b| match *b {
+                        hotkey::PttKey::Single(vk) => Some(vk),
+                        hotkey::PttKey::Combo(_) => None,
+                    });
+                if vk != last_vk {
+                    if was_down {
+                        // The binding changed while the old key was held: stop that recording.
+                        send_worker(&app, WorkerCommand::StopAndTranscribe);
+                    }
+                    was_down = false;
+                    last_vk = vk;
+                }
+                let down = vk.is_some_and(foreground::key_down);
+                if down && !was_down {
+                    if let Some(vk) = vk {
+                        crate::debug::log(&format!("ptt single key {vk:#06x} Pressed"));
+                    }
+                    send_worker(&app, WorkerCommand::StartRecording);
+                } else if !down && was_down {
+                    if let Some(vk) = vk {
+                        crate::debug::log(&format!("ptt single key {vk:#06x} Released"));
+                    }
+                    send_worker(&app, WorkerCommand::StopAndTranscribe);
+                }
+                was_down = down;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        });
+}
+
+fn send_worker(app: &tauri::AppHandle, cmd: WorkerCommand) {
+    let state = app.state::<AppState>();
+    if let Ok(tx_guard) = state.worker_tx.lock()
+        && let Some(tx) = tx_guard.as_ref()
+    {
+        let _ = tx.try_send(cmd);
+    }
 }
 
 /// Models live in `$HINGLISH_MODELS_DIR`, `<app_data_dir>/models`, or (for development) a
@@ -77,8 +127,10 @@ pub fn run() {
                     let Some(tx) = tx_guard.as_ref() else {
                         return;
                     };
-                    let ptt = state.ptt_shortcut.lock().ok().map(|s| *s);
-                    if ptt.as_ref() == Some(shortcut) {
+                    let ptt = state.ptt_binding.lock().ok().map(|b| *b);
+                    if let Some(hotkey::PttKey::Combo(ptt)) = ptt
+                        && &ptt == shortcut
+                    {
                         match event.state {
                             ShortcutState::Pressed => {
                                 let _ = tx.try_send(WorkerCommand::StartRecording);
@@ -108,11 +160,20 @@ pub fn run() {
             let handle = app.handle().clone();
             let models_dir = resolve_models_dir(&handle);
             let settings_path = handle.path().app_data_dir()?.join("settings.json");
-            let settings = settings::load_settings(&settings_path);
-            let ptt: Shortcut = settings
-                .hotkey
-                .parse()
-                .unwrap_or_else(|_| default_ptt_shortcut());
+            let mut settings = settings::load_settings(&settings_path);
+            // Test hook: override the PTT binding without touching the saved settings.
+            if let Ok(test_hotkey) = std::env::var("HINGLISH_TEST_HOTKEY")
+                && !test_hotkey.trim().is_empty()
+            {
+                settings.hotkey = test_hotkey.trim().to_string();
+            }
+            let ptt_binding = match hotkey::parse_hotkey(&settings.hotkey) {
+                Ok(binding) => binding,
+                Err(_) => {
+                    settings.hotkey = state::DEFAULT_HOTKEY.to_string();
+                    hotkey::parse_hotkey(&settings.hotkey).expect("default hotkey must parse")
+                }
+            };
             let (tx, rx) = sync_channel::<WorkerCommand>(8);
 
             let status = StatusInfo {
@@ -129,7 +190,7 @@ pub fn run() {
                 settings: Mutex::new(settings.clone()),
                 status: Mutex::new(status),
                 worker_tx: Mutex::new(Some(tx)),
-                ptt_shortcut: Mutex::new(ptt),
+                ptt_binding: Mutex::new(ptt_binding),
                 history: Mutex::new(hinglish_core::history::History::new()),
                 pill_generation: AtomicU64::new(0),
                 models_dir: models_dir.clone(),
@@ -161,9 +222,12 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Register global shortcuts: PTT + cancel chord.
+            // Register global shortcuts: PTT combo (if the binding is a combo) + cancel chord.
+            // Single-key bindings are watched by the polling thread instead.
             let gs = app.global_shortcut();
-            if let Err(e) = gs.register(ptt) {
+            if let hotkey::PttKey::Combo(shortcut) = ptt_binding
+                && let Err(e) = gs.register(shortcut)
+            {
                 eprintln!("failed to register PTT shortcut `{}`: {e}", settings.hotkey);
             }
             if let Err(e) = gs.register(cancel_shortcut()) {
@@ -187,7 +251,8 @@ pub fn run() {
                 }
             }
 
-            // Start the dictation worker (loads + warms the model).
+            // Watch single-key PTT bindings (e.g. hold Right Ctrl) and start the worker.
+            spawn_ptt_poll(handle.clone());
             worker::spawn(handle, rx, models_dir, settings);
             Ok(())
         })

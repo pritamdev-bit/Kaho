@@ -3,10 +3,11 @@
 //! them, and this is defence in depth.
 
 use tauri::{AppHandle, State, WebviewWindow};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use hinglish_core::models;
 
+use crate::hotkey::PttKey;
 use crate::settings as settings_io;
 use crate::state::{AppState, ModelInfo, Settings, StatusInfo, WorkerCommand};
 
@@ -48,29 +49,44 @@ pub fn save_settings(
 ) -> Result<Settings, String> {
     ensure_settings_window(&window)?;
     let settings = settings.validate();
-    let new_shortcut: Shortcut = settings
-        .hotkey
-        .parse()
+    let new_binding = crate::hotkey::parse_hotkey(&settings.hotkey)
         .map_err(|e| format!("invalid hotkey: {e}"))?;
 
-    // Re-register the PTT shortcut if it changed; restore the old one on failure.
-    let old_shortcut = state
-        .ptt_shortcut
+    // Re-register the PTT binding if it changed. Combos live in the global-shortcut plugin;
+    // single keys are watched by the polling thread. Restore the old combo on failure.
+    let old_binding = state
+        .ptt_binding
         .lock()
-        .map(|s| *s)
+        .map(|b| *b)
         .map_err(|_| "state unavailable".to_string())?;
-    if old_shortcut != new_shortcut {
+    if old_binding != new_binding {
         let gs = app.global_shortcut();
-        let _ = gs.unregister(old_shortcut);
-        if let Err(e) = gs.register(new_shortcut) {
-            let _ = gs.register(old_shortcut);
-            return Err(format!(
-                "could not register hotkey `{}`: {e}",
-                settings.hotkey
-            ));
+        match (old_binding, new_binding) {
+            (PttKey::Combo(old), PttKey::Combo(new)) => {
+                let _ = gs.unregister(old);
+                if let Err(e) = gs.register(new) {
+                    let _ = gs.register(old);
+                    return Err(format!(
+                        "could not register hotkey `{}`: {e}",
+                        settings.hotkey
+                    ));
+                }
+            }
+            (PttKey::Combo(old), PttKey::Single(_)) => {
+                let _ = gs.unregister(old);
+            }
+            (PttKey::Single(_), PttKey::Combo(new)) => {
+                if let Err(e) = gs.register(new) {
+                    return Err(format!(
+                        "could not register hotkey `{}`: {e}",
+                        settings.hotkey
+                    ));
+                }
+            }
+            (PttKey::Single(_), PttKey::Single(_)) => {}
         }
-        if let Ok(mut slot) = state.ptt_shortcut.lock() {
-            *slot = new_shortcut;
+        if let Ok(mut slot) = state.ptt_binding.lock() {
+            *slot = new_binding;
         }
     }
 
