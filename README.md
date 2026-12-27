@@ -359,7 +359,8 @@ Linux notes:
   WiX) and `ubuntu-24.04` (AppImage, `.deb`, `.rpm`, pacman source), then builds the Arch
   package with `makepkg` in an `archlinux:base-devel` container. On `v*` tags it publishes a
   GitHub release with all packages, `PKGBUILD`/`.SRCINFO`, the pacman `.tar.gz` and
-  `SHA256SUMS.txt`; the tag must match `src-tauri/tauri.conf.json`'s version.
+  `SHA256SUMS.txt`; the tag must match `src-tauri/tauri.conf.json`'s version. (GitHub renames
+  the hidden `.SRCINFO` release asset to `default.SRCINFO`; rename it back for AUR use.)
 - All third-party actions are pinned by commit SHA.
 - `cargo audit` reads `.cargo/audit.toml`, which ignores the four accepted Linux-only `zbus`
   advisories (see Known gaps); any new advisory fails CI.

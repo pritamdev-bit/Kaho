@@ -479,3 +479,18 @@ Third `v0.1.0` run ([run 52140327261](https://github.com/pritamdev-bit/Kaho/acti
   `dist/deb/...`, `dist/rpm/...` and the flat glob checks did not match.
 - Fix: flatten nested files into `dist/` (and remove the empty folders) before checking
   patterns and writing `SHA256SUMS.txt`.
+
+Fourth `v0.1.0` run ([run 52142266411](https://github.com/pritamdev-bit/Kaho/actions/runs/52142266411)):
+
+- All jobs passed: CI gate, Windows NSIS + MSI, Linux AppImage/deb/rpm/pacman source, Arch
+  `.pkg.tar.zst`, and the release job.
+- Published release: <https://github.com/pritamdev-bit/Kaho/releases/tag/v0.1.0> with
+  `Kaho_0.1.0_x64-setup.exe` (8.52 MB), `Kaho_0.1.0_x64_en-US.msi` (21 MB),
+  `Kaho_0.1.0_amd64.AppImage` (86.9 MB), `Kaho_0.1.0_amd64.deb` (14.4 MB),
+  `Kaho-0.1.0-1.x86_64.rpm` (14.4 MB), `kaho-bin-0.1.0-1-x86_64.pkg.tar.zst` (10.9 MB),
+  `Kaho_0.1.0_x86_64.tar.gz` (14.4 MB), `PKGBUILD`, `.SRCINFO` and `SHA256SUMS.txt`.
+- Verified the downloaded NSIS and MSI assets against `SHA256SUMS.txt` (hashes match) and
+  confirmed the MSI contains `app.cab` with the 70.7 MB app payload.
+- GitHub renames the hidden `.SRCINFO` release asset to `default.SRCINFO` on upload; rename
+  it back to `.SRCINFO` if publishing the `PKGBUILD` to the AUR. The `pacman-src` Actions
+  artifact keeps the original `.SRCINFO` name.
