@@ -455,3 +455,16 @@ validated most of the pipeline:
 
 The fix was committed and the `v0.1.0` tag was moved to the fixed commit to re-run the
 pipeline.
+
+Second `v0.1.0` run ([run 52138801524](https://github.com/pritamdev-bit/Kaho/actions/runs/52138801524)):
+
+- CI gate, Linux job and Arch job passed again; the Windows job got past the Vulkan SDK
+  install (step succeeded) but failed at "Enable VBSCRIPT optional feature (WiX MSI)".
+- Cause: VBScript is built into Windows Server 2022; the `VBSCRIPT` Feature on Demand only
+  exists on Windows 11 24H2 / Windows Server 2025+. `dism /get-featureinfo /featurename:VBSCRIPT`
+  fails on `windows-2022`, and the step's error handling / trailing `$LASTEXITCODE` turned that
+  into a step failure even though no action was needed.
+- Fix: the step now treats an unknown `VBSCRIPT` feature as "built-in VBScript will be used",
+  enables the feature only when DISM reports it as disabled, and ends with `exit 0` so a
+  non-zero DISM exit code cannot fail the step. The MSI build itself still fails loudly if
+  VBScript is genuinely unavailable.

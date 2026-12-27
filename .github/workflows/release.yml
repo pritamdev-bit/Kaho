@@ -60,17 +60,30 @@ jobs:
       - name: Enable VBSCRIPT optional feature (WiX MSI)
         shell: pwsh
         run: |
+          # VBScript is built into Windows Server 2022 (windows-2022); the VBSCRIPT Feature on
+          # Demand only exists on Windows 11 24H2 / Windows Server 2025+, where it may be
+          # disabled. Try to enable it when present, but never fail if the feature is unknown.
+          $ErrorActionPreference = 'Continue'
+          if (Test-Path variable:PSNativeCommandUseErrorActionPreference) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
           $dism = "$env:SystemRoot\System32\dism.exe"
           $info = & $dism /online /get-featureinfo /featurename:VBSCRIPT 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "VBSCRIPT feature not reported by DISM (exit $LASTEXITCODE); continuing."
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host "VBSCRIPT optional feature not present (dism exit $code); built-in VBScript will be used."
           } elseif ($info -match 'State\s*:\s*Disabled') {
             Write-Host "Enabling VBSCRIPT optional feature..."
-            & $dism /online /enable-feature /featurename:VBSCRIPT /all /norestart
-            if ($LASTEXITCODE -notin 0, 3010) { throw "Failed to enable VBSCRIPT (dism exit $LASTEXITCODE)" }
+            & $dism /online /enable-feature /featurename:VBSCRIPT /norestart
+            $enableCode = $LASTEXITCODE
+            Write-Host "dism enable-feature exit code: $enableCode"
+            if ($enableCode -notin 0, 3010) {
+              Write-Host "Warning: could not enable VBSCRIPT (dism exit $enableCode); MSI build may fail if VBScript is unavailable."
+            }
           } else {
             Write-Host "VBSCRIPT optional feature already enabled."
           }
+          exit 0
       - name: Verify libclang
         shell: pwsh
         run: |
