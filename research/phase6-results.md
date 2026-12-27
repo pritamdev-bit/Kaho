@@ -719,3 +719,8 @@ restructured:
   - Default E2E `scripts/e2e-test.ps1` PASS (worker/typing path unchanged).
 - Linux and Wayland UI flows were not run locally (Windows-only machine); `ubuntu-24.04` CI
   compiles/tests the Linux backend. Real Linux X11/Wayland GUI checks remain open.
+
+Shipped in **v0.3.0** (`102adbf`, tag `v0.3.0`): the release workflow passed (CI gate, Windows
+NSIS + MSI, Linux AppImage/deb/rpm/pacman source, Arch `.pkg.tar.zst`, release) and published
+the packages plus `SHA256SUMS.txt`; the downloaded NSIS installer hash matches `SHA256SUMS.txt`
+(`57fbd568...4b897`).
