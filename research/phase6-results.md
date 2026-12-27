@@ -468,3 +468,14 @@ Second `v0.1.0` run ([run 52138801524](https://github.com/pritamdev-bit/Kaho/act
   enables the feature only when DISM reports it as disabled, and ends with `exit 0` so a
   non-zero DISM exit code cannot fail the step. The MSI build itself still fails loudly if
   VBScript is genuinely unavailable.
+
+Third `v0.1.0` run ([run 52140327261](https://github.com/pritamdev-bit/Kaho/actions/runs/52140327261)):
+
+- CI gate, Windows job (Vulkan SDK install, VBSCRIPT step, NSIS + MSI build, bundle
+  verification, upload), Linux job and Arch job all passed.
+- The release job failed at "Collect release assets and checksums": `actions/upload-artifact`
+  stores files relative to their least common ancestor, so artifacts uploaded from multiple
+  bundle folders arrived as `dist/nsis/...`, `dist/msi/...`, `dist/appimage/...`,
+  `dist/deb/...`, `dist/rpm/...` and the flat glob checks did not match.
+- Fix: flatten nested files into `dist/` (and remove the empty folders) before checking
+  patterns and writing `SHA256SUMS.txt`.

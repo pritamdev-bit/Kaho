@@ -248,6 +248,11 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
+          # upload-artifact stores files relative to their least common ancestor, so artifacts
+          # uploaded from several bundle folders arrive in subdirectories (nsis/, msi/,
+          # appimage/, deb/, rpm/). Flatten them before collecting release assets.
+          find . -mindepth 2 -type f -exec mv -t . {} +
+          find . -mindepth 1 -type d -empty -delete
           ls -la
           for pattern in \
             'Kaho_*.exe' \
