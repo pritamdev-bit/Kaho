@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use hound::{SampleFormat, WavReader};
 
 pub fn load_wav_16k_mono(path: &Path) -> Result<Vec<f32>> {

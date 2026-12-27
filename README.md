@@ -1,8 +1,8 @@
 # Kaho (कaho) — Hinglish Voice Typing
 
-Kaho is a local, offline-first Hinglish (Hindi + English) voice typing app for the Windows
-desktop: hold a global push-to-talk key, speak, release, and get casual Roman-script text at
-the active cursor. Built with Tauri v2 + Rust and local Whisper inference.
+Kaho is a local, offline-first Hinglish (Hindi + English) voice typing app for Windows and
+Linux desktops: hold a global push-to-talk key, speak, release, and get casual Roman-script
+text at the active cursor. Built with Tauri v2 + Rust and local Whisper inference.
 
 The name **कaho** mixes Devanagari `क` with Latin `aho` — the same Hinglish approach the app
 uses for your dictation.
@@ -27,12 +27,15 @@ uses for your dictation.
   Notepad `WM_CHAR` path, hardened clipboard fallback, model manager, word bank, microphone
   picker, VAD threshold, output options (Roman/Devanagari, capitalisation, punctuation), warm
   microphone, settings persistence, scratchpad.
-- **Phase 6 — hardening/packaging: done on Windows, with open gaps documented.** Optional PTT
+- **Phase 6 — hardening/packaging: done on Windows; Linux packaging via CI.** Optional PTT
   toggle mode, cancel-chord lifecycle (registered only while recording/transcribing), full
   quit-path cleanup, NSIS + MSI installer bundles (**unsigned**), 100-dictation leak protocol
   (PASS), `cargo audit` review and cross-platform `#[cfg]` review are recorded in
-  [`research/phase6-results.md`](research/phase6-results.md). Still open: held-out accuracy
-  set, code-signing certificate, fresh-VM install test, and Linux X11 / macOS smoke tests.
+  [`research/phase6-results.md`](research/phase6-results.md). GitHub Actions workflows
+  (`.github/workflows/ci.yml`, `release.yml`) run fmt/clippy/tests/audit on Ubuntu 24.04 +
+  Windows Server 2022 and build Windows NSIS/MSI plus Linux AppImage, `.deb`, `.rpm` and Arch
+  `.pkg.tar.zst` packages on `v*` tags. Still open: held-out accuracy set, code-signing
+  certificate, fresh-VM install test, and a real Linux X11 GUI smoke test.
 
 ## What works today
 
@@ -114,6 +117,9 @@ src/            Settings + pill frontend (Vite + TypeScript)
 public/         Static UI assets (icon-128.png)
 scripts/        build-vulkan.ps1 (bench), build-app.ps1 (app), build-installer.ps1 (bundles),
                 e2e-*.ps1 (automated tests), leak-test.ps1 (100-dictation leak protocol)
+.github/workflows/  ci.yml (fmt, frontend, clippy/tests on Ubuntu + Windows, cargo audit),
+                    release.yml (Windows NSIS/MSI, Linux AppImage/deb/rpm, Arch package, release)
+.cargo/audit.toml   cargo-audit accepted-advisory config (Linux-only zbus advisories)
 models/         Downloaded GGML models (git-ignored)
 research/       Research notes and evidence
 plan.md         Project plan
@@ -296,6 +302,70 @@ cargo build --release -p hinglish-bench
 - Note: `Cargo.toml` patches `whisper-rs-sys` to `vendor/whisper-rs-sys` to fix a Vulkan shader
   generation failure with newer `glslc` (see the comment in `Cargo.toml`).
 
+## Build on Linux
+
+CI builds Linux packages on Ubuntu 24.04 (glibc 2.39+). The same steps work locally:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential cmake ninja-build pkg-config libclang-dev \
+  libgtk-3-dev libgtk-3-bin libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+  librsvg2-dev libasound2-dev libvulkan-dev glslc patchelf libx11-dev
+export LIBCLANG_PATH="$(dirname "$(find /usr/lib/llvm-* -maxdepth 2 -name libclang.so | sort -V | tail -n1)")"
+npm ci
+npm run tauri -- build --features vulkan,custom-protocol --bundles appimage,deb,rpm,pacman
+```
+
+Outputs land in `target/release/bundle/{appimage,deb,rpm,pacman}`:
+`Kaho_<ver>_amd64.AppImage`, `Kaho_<ver>_amd64.deb`, `Kaho-<ver>-1.x86_64.rpm`, and the
+pacman source set (`Kaho_<ver>_x86_64.tar.gz`, `PKGBUILD`, `.SRCINFO`). Tauri's pacman target
+does not create a `.pkg.tar.zst` itself; build it with `makepkg` on Arch (or in the
+`archlinux:base-devel` container used by CI):
+
+```bash
+cd target/release/bundle/pacman
+makepkg --nodeps --noconfirm   # -> kaho-bin-<ver>-1-x86_64.pkg.tar.zst
+```
+
+Runtime dependencies are declared in `src-tauri/tauri.conf.json` (`bundle.linux.*`):
+
+- `.deb`: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64 | libgtk-3-0`, `libayatana-appindicator3-1`,
+  `libasound2t64 | libasound2`, `libvulkan1`, `librsvg2-2`
+- `.rpm`: `webkit2gtk4.1`, `gtk3`, `libappindicator-gtk3`, `alsa-lib`, `vulkan-loader`, `librsvg2`
+- pacman: `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator`, `alsa-lib`,
+  `vulkan-icd-loader`, `librsvg` (plus a Vulkan ICD such as `vulkan-intel`, `vulkan-radeon`,
+  `vulkan-nouveau` or `nvidia-utils` for GPU inference)
+
+Linux notes:
+
+- Single-key PTT polling is Windows-only (`foreground::key_down` is a stub on non-Windows).
+  On Linux choose a combo binding in Settings, e.g. `Ctrl+Alt+Space`; the default `RightCtrl`
+  will not trigger.
+- The AppImage needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` on 22.04) or run it
+  with `--appimage-extract-and-run`.
+- Packages built on Ubuntu 24.04 require glibc 2.39+ (Ubuntu 24.04+, Fedora 40+, current Arch).
+- Linux GUI smoke tests have not been run yet (see Known gaps).
+
+## CI and releases
+
+- `.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual dispatch:
+  `cargo fmt --all -- --check`, frontend `npm ci && npm run build`, `cargo clippy --workspace
+  --all-targets --locked -- -D warnings` and `cargo test --locked --workspace` on
+  `ubuntu-24.04` + `windows-2022`, and `cargo audit` (cargo-audit 0.23.0). It is also called
+  as a reusable workflow by the release pipeline.
+- `.github/workflows/release.yml` runs on `v*` tags and manual dispatch. After CI passes it
+  builds on `windows-2022` (NSIS `.exe` + MSI, Vulkan SDK 1.4.370.0, VBSCRIPT enabled for
+  WiX) and `ubuntu-24.04` (AppImage, `.deb`, `.rpm`, pacman source), then builds the Arch
+  package with `makepkg` in an `archlinux:base-devel` container. On `v*` tags it publishes a
+  GitHub release with all packages, `PKGBUILD`/`.SRCINFO`, the pacman `.tar.gz` and
+  `SHA256SUMS.txt`; the tag must match `src-tauri/tauri.conf.json`'s version.
+- All third-party actions are pinned by commit SHA.
+- `cargo audit` reads `.cargo/audit.toml`, which ignores the four accepted Linux-only `zbus`
+  advisories (see Known gaps); any new advisory fails CI.
+- Windows installers produced by CI are **unsigned** (no Authenticode certificate), same as
+  the local build.
+
 ## Known gaps / next steps
 
 Phase 5 and Phase 6 are complete on Windows except for the items below; full evidence and
@@ -308,14 +378,16 @@ numbers are in [`research/phase6-results.md`](research/phase6-results.md):
 - **Held-out accuracy set:** current accuracy numbers use the 41 self-recorded phrases that
   seeded parts of the converter dictionaries and word bank. A fresh held-out phrase set is
   still needed for an unbiased release number.
-- **Other platforms / clean VM:** Linux X11 and macOS builds and smoke tests were not run on
-  this Windows machine (guards are reviewed in `research/phase6-results.md` §8), and the
-  installer has not been tested on a clean Windows VM. Single-key PTT polling is Windows-only;
-  combo bindings are the portable path until non-Windows key-state polling is implemented.
+- **Other platforms / clean VM:** Linux packages (AppImage, `.deb`, `.rpm`, Arch) are built by
+  the release workflow, but a real Linux X11 GUI smoke test and an Arch install test have not
+  been run yet; macOS is deferred. The Windows installer has not been tested on a clean VM.
+  Single-key PTT polling is Windows-only; combo bindings are the portable path until
+  non-Windows key-state polling is implemented.
 - **`cargo audit`:** 1 vulnerability + 3 unmaintained warnings in the Linux-only `zbus` D-Bus
   stack pulled by `tauri-plugin-single-instance` 2.5.5; not compiled on Windows and no fixed
-  upstream plugin release exists yet (details and mitigation in
-  `research/phase6-results.md` §5). Run `cargo audit` before shipping Linux builds.
+  upstream plugin release exists yet (2.5.5 and 3.0.0-alpha.3 still require `zbus ^5.9`).
+  They are accepted and documented in `.cargo/audit.toml` (details and mitigation in
+  `research/phase6-results.md` §5); remove the ignores when the plugin moves to `zbus` 6.x.
 - **whisper.cpp pin:** vendored 1.8.3 via `whisper-rs-sys` 0.15.0; bump when `whisper-rs`
   updates (tracked in `plan.md` §10).
 - **Optional later:** local LLM spelling/punctuation, streaming partial transcription, voice

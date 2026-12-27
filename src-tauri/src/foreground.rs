@@ -54,17 +54,19 @@ mod imp {
             }
             let mut buf = [0u16; 1024];
             let mut len = buf.len() as u32;
-            let exe_name = if QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0 {
-                let path = String::from_utf16_lossy(&buf[..len as usize]);
-                path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string()
-            } else {
-                String::new()
-            };
+            let exe_name =
+                if QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                    let path = String::from_utf16_lossy(&buf[..len as usize]);
+                    path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string()
+                } else {
+                    String::new()
+                };
             let integrity = process_integrity(process);
             CloseHandle(process);
             let title_len = GetWindowTextLengthW(hwnd).max(0) as usize;
             let mut title_buf = vec![0u16; title_len.min(512) + 1];
-            let title_len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32).max(0) as usize;
+            let title_len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32)
+                .max(0) as usize;
             let title = String::from_utf16_lossy(&title_buf[..title_len]);
             Some(ForegroundInfo {
                 window: hwnd as usize as u64,

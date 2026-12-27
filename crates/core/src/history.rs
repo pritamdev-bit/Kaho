@@ -65,7 +65,11 @@ impl History {
     /// Return the number of Backspaces needed to undo the last dictation, but only if the
     /// same window is still foreground and the entry is not older than `max_age`. Clears the
     /// entry when it is consumed or stale.
-    pub fn take_undo_count(&mut self, current_window: Option<u64>, max_age: Duration) -> Option<usize> {
+    pub fn take_undo_count(
+        &mut self,
+        current_window: Option<u64>,
+        max_age: Duration,
+    ) -> Option<usize> {
         let entry = self.last.as_ref()?;
         let same_window = entry.window.is_some() && entry.window == current_window;
         let fresh = entry.age() <= max_age;
@@ -104,7 +108,10 @@ mod tests {
         let mut h = History::new();
         h.record("hello", Some(1));
         assert_eq!(h.take_undo_count(Some(2), Duration::from_secs(30)), None);
-        assert!(h.last().is_some(), "wrong window must not consume the entry");
+        assert!(
+            h.last().is_some(),
+            "wrong window must not consume the entry"
+        );
         assert_eq!(h.take_undo_count(Some(1), Duration::from_secs(30)), Some(5));
         assert!(h.last().is_none(), "undo consumes the entry");
     }

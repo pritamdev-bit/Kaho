@@ -182,7 +182,11 @@ fn spawn_ptt_poll(app: tauri::AppHandle) {
             let mut was_down = false;
             let mut last_vk: Option<u16> = None;
             loop {
-                if app.state::<AppState>().exit_requested.load(Ordering::SeqCst) {
+                if app
+                    .state::<AppState>()
+                    .exit_requested
+                    .load(Ordering::SeqCst)
+                {
                     break;
                 }
                 let vk = app

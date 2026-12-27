@@ -47,7 +47,11 @@ mod tests {
         let loan = loanwords();
         let common = common_words();
         assert!(loan.len() > 100, "loanwords too small: {}", loan.len());
-        assert!(common.len() > 100, "common words too small: {}", common.len());
+        assert!(
+            common.len() > 100,
+            "common words too small: {}",
+            common.len()
+        );
         assert_eq!(loan.get("मीटिंग"), Some(&"meeting"));
         assert_eq!(common.get("है"), Some(&"hai"));
         assert_eq!(common.get("में"), Some(&"mein"));

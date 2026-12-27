@@ -106,7 +106,8 @@ fn realistic_whisper_long_sentence() {
 
 #[test]
 fn realistic_whisper_mixed_script_sentence() {
-    let input = "आप चाहें तो मैं आज साम तक ये रिपोर्ट कम्पलीट करके आपको इमेल कर सकता हूँ. फिर आप कल सुभा रिव्यू कर लेना.";
+    let input =
+        "आप चाहें तो मैं आज साम तक ये रिपोर्ट कम्पलीट करके आपको इमेल कर सकता हूँ. फिर आप कल सुभा रिव्यू कर लेना.";
     let expected = "aap chaahein to main aaj shaam tak ye report complete karke aapko email kar sakta hoon. phir aap kal subah review kar lena.";
     assert_eq!(convert(input), expected);
 }

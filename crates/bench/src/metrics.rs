@@ -206,7 +206,10 @@ mod tests {
 
     #[test]
     fn perfect_match_is_zero() {
-        let r = wer("kal morning 10 baje meeting hai", "Kal morning 10 baje meeting hai.");
+        let r = wer(
+            "kal morning 10 baje meeting hai",
+            "Kal morning 10 baje meeting hai.",
+        );
         assert_eq!(r.wer, 0.0);
         assert_eq!(cer("kal morning", "kal morning"), 0.0);
     }

@@ -13,8 +13,8 @@ use hinglish_core::audio;
 use hinglish_core::models::{self, ModelKind, ModelSpec};
 use hinglish_core::sanitize;
 use hinglish_core::script;
-use hinglish_core::transliterate::Converter;
 use hinglish_core::stt::{SttConfig, SttEngine, Transcript, VadConfig, whisper_cpp_version};
+use hinglish_core::transliterate::Converter;
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -294,7 +294,10 @@ fn cmd_pipeline(args: PipelineArgs, models_dir: &Path) -> Result<()> {
     };
 
     let (samples, source) = match &args.wav {
-        Some(path) => (wav::load_wav_16k_mono(path)?, format!("wav {}", path.display())),
+        Some(path) => (
+            wav::load_wav_16k_mono(path)?,
+            format!("wav {}", path.display()),
+        ),
         None => {
             eprintln!(
                 "Recording {:.1} s from {} ...",
@@ -304,7 +307,10 @@ fn cmd_pipeline(args: PipelineArgs, models_dir: &Path) -> Result<()> {
             let rec = audio::record_fixed(args.device.as_deref(), args.seconds, 30.0)?;
             (
                 rec.samples,
-                format!("mic `{}` ({} Hz, {} ch)", rec.device_name, rec.device_rate, rec.device_channels),
+                format!(
+                    "mic `{}` ({} Hz, {} ch)",
+                    rec.device_name, rec.device_rate, rec.device_channels
+                ),
             )
         }
     };
@@ -502,7 +508,10 @@ fn cmd_eval_converter(args: EvalConverterArgs) -> Result<()> {
             cc * 100.0
         );
     }
-    println!("\nWrote {}", args.out.join("results-converted.tsv").display());
+    println!(
+        "\nWrote {}",
+        args.out.join("results-converted.tsv").display()
+    );
     Ok(())
 }
 
@@ -575,10 +584,9 @@ fn load_phrases(path: &Path) -> Result<Vec<Phrase>> {
             );
         }
         let seconds = match cols.get(3).map(|s| s.trim()).filter(|s| !s.is_empty()) {
-            Some(s) => Some(
-                s.parse::<f32>()
-                    .with_context(|| format!("{}:{}: invalid seconds `{s}`", path.display(), lineno + 1))?,
-            ),
+            Some(s) => Some(s.parse::<f32>().with_context(|| {
+                format!("{}:{}: invalid seconds `{s}`", path.display(), lineno + 1)
+            })?),
             None => None,
         };
         out.push(Phrase {
@@ -664,7 +672,10 @@ fn cmd_record_set(args: RecordSetArgs) -> Result<()> {
                     .filter(|s| !s.is_empty())
                     .unwrap_or("uncategorized")
                     .to_string();
-                entries.insert(cols[0].trim().to_string(), (cols[1].trim().to_string(), category));
+                entries.insert(
+                    cols[0].trim().to_string(),
+                    (cols[1].trim().to_string(), category),
+                );
             }
         }
     }
@@ -702,7 +713,11 @@ fn progress_printer(id: &str) -> impl FnMut(u64, u64) + '_ {
         let pct = done.saturating_mul(100).checked_div(total).unwrap_or(0);
         if pct != last_pct {
             last_pct = pct;
-            eprint!("\r  {id}: {pct:>3}% ({:.1}/{:.1} MB)", done as f64 / 1e6, total as f64 / 1e6);
+            eprint!(
+                "\r  {id}: {pct:>3}% ({:.1}/{:.1} MB)",
+                done as f64 / 1e6,
+                total as f64 / 1e6
+            );
             let _ = std::io::stderr().flush();
             if done >= total {
                 eprintln!();
@@ -858,9 +873,9 @@ fn parse_beam(s: &str) -> Result<Option<u32>> {
     if s.eq_ignore_ascii_case("greedy") {
         Ok(None)
     } else {
-        let n: u32 = s
-            .parse()
-            .with_context(|| format!("invalid beam setting `{s}` (expected `greedy` or an integer)"))?;
+        let n: u32 = s.parse().with_context(|| {
+            format!("invalid beam setting `{s}` (expected `greedy` or an integer)")
+        })?;
         if n == 0 {
             bail!("beam size must be >= 1");
         }
@@ -940,8 +955,14 @@ fn print_run_summary(
     println!(
         "settings:     language={} prompt={} beam={} suppress_nst={} no_context={} vad={} flash_attn={} audio_ctx={}",
         args.language,
-        if args.prompt.is_some() { "custom" } else { "none" },
-        args.beam.map(|b| b.to_string()).unwrap_or_else(|| "greedy".into()),
+        if args.prompt.is_some() {
+            "custom"
+        } else {
+            "none"
+        },
+        args.beam
+            .map(|b| b.to_string())
+            .unwrap_or_else(|| "greedy".into()),
         !args.no_suppress_nst,
         !args.context,
         args.vad || args.vad_model.is_some(),
@@ -949,10 +970,7 @@ fn print_run_summary(
         args.audio_ctx
     );
     println!("audio:        {:.2} s", t.audio_duration_s);
-    println!(
-        "elapsed:      {:.0} ms (RTF {:.2})",
-        t.elapsed_ms, t.rtf
-    );
+    println!("elapsed:      {:.0} ms (RTF {:.2})", t.elapsed_ms, t.rtf);
     println!("peak RSS:     {:.1} MB", mem::mb(peak));
     println!(
         "script:       {} (devanagari words {}, latin words {}, mixed {}, devanagari chars {:.0}%, latin chars {:.0}%)",
@@ -1085,7 +1103,10 @@ fn cmd_matrix(args: MatrixArgs, models_dir: &Path) -> Result<()> {
     let mut audio_cache: HashMap<PathBuf, Vec<f32>> = HashMap::new();
     for r in &refs {
         if !r.file.is_file() {
-            bail!("recording `{}` listed in references does not exist", r.file.display());
+            bail!(
+                "recording `{}` listed in references does not exist",
+                r.file.display()
+            );
         }
         let samples = wav::load_wav_16k_mono(&r.file)?;
         audio_cache.insert(r.file.clone(), samples);
@@ -1116,7 +1137,8 @@ fn cmd_matrix(args: MatrixArgs, models_dir: &Path) -> Result<()> {
                                 model_arg,
                                 language,
                                 prompt_name,
-                                beam.map(|b| b.to_string()).unwrap_or_else(|| "greedy".into()),
+                                beam.map(|b| b.to_string())
+                                    .unwrap_or_else(|| "greedy".into()),
                                 if suppress_nst { "on" } else { "off" },
                                 if vad_on { "on" } else { "off" },
                                 if args.audio_ctx != 0 {
@@ -1363,7 +1385,10 @@ fn write_report_md(path: &Path, args: &MatrixArgs, summaries: &[Summary]) -> Res
         f,
         "| Config | n | Mean WER | Mean CER | p50 ms | p95 ms | Mean RTF | Peak RSS MB | Silence hallucinations | Devanagari char ratio |"
     )?;
-    writeln!(f, "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")?;
+    writeln!(
+        f,
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+    )?;
     for s in summaries {
         writeln!(
             f,

@@ -145,7 +145,9 @@ impl Recorder {
                 }
                 found.ok_or_else(|| AudioError::DeviceNotFound(needle.to_string()))?
             }
-            None => host.default_input_device().ok_or(AudioError::NoInputDevice)?,
+            None => host
+                .default_input_device()
+                .ok_or(AudioError::NoInputDevice)?,
         };
 
         let device_name = device.to_string();
@@ -323,13 +325,90 @@ fn build_stream(
     last_callback_ms: Arc<AtomicU64>,
 ) -> Result<cpal::Stream, AudioError> {
     match format {
-        SampleFormat::F32 => build_typed::<f32>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
-        SampleFormat::I16 => build_typed::<i16>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
-        SampleFormat::I32 => build_typed::<i32>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
-        SampleFormat::U16 => build_typed::<u16>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
-        SampleFormat::I8 => build_typed::<i8>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
-        SampleFormat::U8 => build_typed::<u8>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
-        SampleFormat::F64 => build_typed::<f64>(device, config, buffer, error, max_samples, done, capturing, captured, started, last_callback_ms),
+        SampleFormat::F32 => build_typed::<f32>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
+        SampleFormat::I16 => build_typed::<i16>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
+        SampleFormat::I32 => build_typed::<i32>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
+        SampleFormat::U16 => build_typed::<u16>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
+        SampleFormat::I8 => build_typed::<i8>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
+        SampleFormat::U8 => build_typed::<u8>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
+        SampleFormat::F64 => build_typed::<f64>(
+            device,
+            config,
+            buffer,
+            error,
+            max_samples,
+            done,
+            capturing,
+            captured,
+            started,
+            last_callback_ms,
+        ),
         other => Err(AudioError::UnsupportedFormat(other.to_string())),
     }
 }
@@ -486,14 +565,17 @@ pub fn write_wav_16k_mono(path: &Path, samples: &[f32]) -> Result<(), AudioError
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut writer = hound::WavWriter::create(path, spec).map_err(|e| AudioError::Wav(e.to_string()))?;
+    let mut writer =
+        hound::WavWriter::create(path, spec).map_err(|e| AudioError::Wav(e.to_string()))?;
     for &s in samples {
         let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
         writer
             .write_sample(v)
             .map_err(|e| AudioError::Wav(e.to_string()))?;
     }
-    writer.finalize().map_err(|e| AudioError::Wav(e.to_string()))?;
+    writer
+        .finalize()
+        .map_err(|e| AudioError::Wav(e.to_string()))?;
     Ok(())
 }
 

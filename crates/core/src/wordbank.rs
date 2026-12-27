@@ -236,7 +236,10 @@ mod tests {
     #[test]
     fn preserves_capitalisation() {
         let bank = vec![entry("vaise", "waise"), entry("ai", "AI")];
-        assert_eq!(apply_word_bank("Vaise yaar, AI scene", &bank), "Waise yaar, AI scene");
+        assert_eq!(
+            apply_word_bank("Vaise yaar, AI scene", &bank),
+            "Waise yaar, AI scene"
+        );
         assert_eq!(apply_word_bank("vaise yaar", &bank), "waise yaar");
     }
 

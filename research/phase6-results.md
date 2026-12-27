@@ -138,13 +138,15 @@ Why these are documented rather than patched:
   `tauri-plugin-single-instance 2.5.5 → zbus` and the plugin declares `zbus = "5.9"` only under
   `[target.'cfg(target_os = "linux")'.dependencies]`. On Windows the plugin uses `windows-sys`;
   none of these crates are compiled into the Windows binary.
-- `tauri-plugin-single-instance` 2.5.5 is the latest published version; upgrading `zbus` to
-  6.9 would require an upstream plugin release (semver-incompatible requirement) or a
-  local fork/patch. No fixed upgrade exists for the three unmaintained crates.
+- `tauri-plugin-single-instance` 2.5.5 is the latest stable release (3.0.0-alpha.3 also still
+  requires `zbus ^5.9`); upgrading `zbus` to 6.9 would require an upstream plugin release
+  (semver-incompatible requirement) or a local fork/patch. No fixed upgrade exists for the
+  three unmaintained crates.
 - Risk on Linux builds: the advisory affects D-Bus message header handling in the
   single-instance D-Bus path; local single-user desktop use is limited exposure. Mitigation:
-  upgrade `tauri-plugin-single-instance` as soon as it moves to `zbus ≥ 6.9` (or patch/fork it)
-  before shipping Linux builds; track with `cargo audit` in CI.
+  upgrade `tauri-plugin-single-instance` as soon as it moves to `zbus ≥ 6.9` (or patch/fork it);
+  the four advisories are accepted in `.cargo/audit.toml` so CI's `cargo audit` job passes and
+  fails on any new advisory (see §11.4).
 - `whisper.cpp` 1.8.3 is vendored via `whisper-rs-sys` 0.15.0; the known 2025–2026
   whisper.cpp CVEs are tracked in `plan.md` §10. The app loads only SHA-256-pinned official
   model files (hash verified at download and again before load); no user-supplied model files
@@ -302,3 +304,132 @@ room; Phase 0a covers accuracy with recorded references), and the Linux/macOS sm
    whisper-rs updates (tracked in plan §10); no user-supplied models are loaded in-process.
 6. Optional later features (LLM spelling/punctuation, streaming partials, voice commands,
    Wayland, opt-in on-disk history) remain out of scope for v1.
+
+## 11. CI and Linux packaging (2026-12-27)
+
+GitHub Actions workflows were added for continuous integration and tagged releases. macOS is
+intentionally skipped for now.
+
+### 11.1 Workflows
+
+- `.github/workflows/ci.yml` (triggers: `push` to `main`, `pull_request`, `workflow_dispatch`,
+  and `workflow_call` for the release pipeline):
+  - `fmt`: `cargo fmt --all -- --check` on `ubuntu-24.04`.
+  - `frontend`: `npm ci` + `npm run build` (TypeScript check + Vite) on `ubuntu-24.04`.
+  - `clippy-test` matrix (`ubuntu-24.04`, `windows-2022`): installs Linux GTK/WebKit/ALSA/
+    libclang build deps, sets `LIBCLANG_PATH`, builds the frontend (needed by
+    `tauri::generate_context!`), then runs
+    `cargo clippy --workspace --all-targets --locked -- -D warnings` and
+    `cargo test --locked --workspace` (82 tests; no models or recordings required).
+  - `audit`: installs cargo-audit 0.23.0 (`--locked`) and runs `cargo audit`.
+- `.github/workflows/release.yml` (triggers: `push` tags `v*`, `workflow_dispatch`):
+  - `ci`: calls `ci.yml` as a reusable workflow, so builds only start after CI passes.
+  - `windows` (`windows-2022`): installs Vulkan SDK 1.4.370.0 with the LunarG installer
+    (`--root=C:\VulkanSDK\1.4.370.0 --accept-licenses --accept-messages --default-answer
+    --confirm-command install`), enables the `VBSCRIPT` optional feature via DISM when it is
+    disabled (WiX `light.exe` needs it for MSI), sets `LIBCLANG_PATH=C:\Program Files\LLVM\bin`,
+    then runs `npm run tauri -- build --features vulkan,custom-protocol --bundles nsis,msi`
+    inside `cmd` after `vcvars64.bat` (VS 2022 Enterprise) with `CMAKE_GENERATOR=Ninja`, the
+    same MSVC/Ninja path validated locally by `scripts/build-installer.ps1`.
+  - `linux` (`ubuntu-24.04`): installs `build-essential cmake ninja-build pkg-config
+    libclang-dev libgtk-3-dev libgtk-3-bin libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+    librsvg2-dev libasound2-dev libvulkan-dev glslc patchelf libx11-dev`, sets `LIBCLANG_PATH`,
+    then runs `npm run tauri -- build --features vulkan,custom-protocol --bundles
+    appimage,deb,rpm,pacman`. Ubuntu 24.04's `glslc` 2023.8 is used for the Vulkan shaders
+    (the vendored whisper.cpp patch only affects newer glslc/spirv-opt).
+  - `arch` (`ubuntu-24.04`, needs `linux`): downloads the pacman source artifact and runs
+    `makepkg --nodeps --noconfirm` as a non-root `builder` user inside `archlinux:base-devel`
+    (installing `zstd` first, because the base image has no `zstd` binary) to produce
+    `kaho-bin-0.1.0-1-x86_64.pkg.tar.zst`.
+  - `release` (tags `v*` only): verifies the tag matches `src-tauri/tauri.conf.json`'s version,
+    downloads all artifacts, writes `SHA256SUMS.txt`, and publishes a GitHub release with
+    `gh release create --generate-notes` (notes prepended with the unsigned-Windows, Linux
+    hotkey/glibc and Arch install notes).
+
+All third-party actions are pinned by commit SHA (verified via the GitHub API and by fetching
+`action.yml`/`package.json` at each SHA):
+
+| Action | Version | Commit SHA |
+| --- | --- | --- |
+| `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/setup-node` | v7.2.0 | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
+| `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+| `actions/download-artifact` | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
+| `Swatinem/rust-cache` | v2.9.3 | `d1527c8f67ef9af357290475d4af4b0fab8f12e0` |
+
+The Rust toolchain (1.99.1 + rustfmt/clippy) comes from `rust-toolchain.toml` via `rustup show`;
+Node 24 is installed with `actions/setup-node` (`cache: npm`).
+
+### 11.2 Runner choices
+
+- `ubuntu-24.04`: current LTS runner with CMake 3.31.6, Ninja, Clang and apt `glslc` 2023.8.
+  `ubuntu-22.04` is deprecated (2026-09-17) and unsupported from 2027-04-17; `ubuntu-latest`
+  has moved to Ubuntu 26.04. Artifacts built on 24.04 require glibc 2.39+ (Ubuntu 24.04+,
+  Fedora 40+, current Arch); this is documented in the README and release notes.
+- `windows-2022`: VS 2022 Enterprise 17.14, CMake 3.31.6, Ninja 1.13.2, WiX 3.14.1.8722,
+  LLVM 20.1.8. `windows-latest` now points at Windows Server 2025 with VS 2026 and CMake 4.5;
+  pinning 2022 matches the locally validated toolchain.
+- Vulkan SDK 1.4.370.0 is pinned on Windows (same version validated locally; `glslc` reports
+  shaderc v2026.5-rc1). Linux uses distro `libvulkan-dev` + `glslc`.
+
+### 11.3 Bundle metadata and Linux dependencies
+
+`src-tauri/tauri.conf.json` now sets `publisher`, `homepage`, `copyright`, `category`
+(`Productivity`), `shortDescription`, `longDescription` and `license` (`MIT`), plus explicit
+runtime dependencies (Tauri's deb/rpm/pacman bundlers do not compute them automatically):
+
+- `bundle.linux.deb.depends`: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64 | libgtk-3-0`,
+  `libayatana-appindicator3-1`, `libasound2t64 | libasound2`, `libvulkan1`, `librsvg2-2`
+  (alternatives bridge Ubuntu 22.04/24.04 and Debian 12/13 names; `section: utils`).
+- `bundle.linux.rpm.depends`: `webkit2gtk4.1`, `gtk3`, `libappindicator-gtk3`, `alsa-lib`,
+  `vulkan-loader`, `librsvg2`.
+- `bundle.linux.pacman`: `pkgname: kaho-bin` (provides/conflicts `kaho`), `pkgrel: 1`,
+  maintainer, depends `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator`, `alsa-lib`,
+  `vulkan-icd-loader`, `librsvg`.
+
+Tauri's pacman target emits `Kaho_<ver>_x86_64.tar.gz`, `PKGBUILD` and `.SRCINFO` (not a
+`.pkg.tar.zst`); the `arch` job repackages them with `makepkg`. Release assets are the NSIS
+`.exe`, MSI, AppImage, `.deb`, `.rpm`, `kaho-bin-*.pkg.tar.zst`, the pacman `.tar.gz`,
+`PKGBUILD`, `.SRCINFO` and `SHA256SUMS.txt`.
+
+### 11.4 cargo audit configuration
+
+`.cargo/audit.toml` ignores the four advisories already reviewed in §5, all in the Linux-only
+`zbus` 5.x stack via `tauri-plugin-single-instance` 2.5.5: `RUSTSEC-2026-0724` (zbus 5.19.0,
+fixed in zbus >= 6.9.0) and the unmaintained `RUSTSEC-2026-0370` (zvariant),
+`RUSTSEC-2026-0371` (zbus_names), `RUSTSEC-2026-0372` (zvariant_derive). The latest plugin
+releases (2.5.5 and 3.0.0-alpha.3) still require `zbus ^5.9`, so there is no fixed upgrade yet.
+`cargo audit` now exits 0 locally; any new advisory fails CI.
+
+### 11.5 Validation performed
+
+- `actionlint` 1.7.12: clean on both workflows.
+- Every bash `run:` block passed `bash -n`; every PowerShell `run:` block parsed with the
+  PowerShell AST parser; the Windows `cmd` build step was checked manually. The release
+  asset-collection and `gh release create` argument construction were simulated with dummy
+  files.
+- `tauri info` parses the updated `tauri.conf.json`; bundle output names were checked against
+  tauri-bundler v2.13.1 source (`Kaho_<ver>_amd64.{AppImage,deb}`, `Kaho-<ver>-1.x86_64.rpm`,
+  `Kaho_<ver>_x86_64.tar.gz`).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D
+  warnings`, `cargo test --locked --workspace` (82 passed) and `cargo audit` all pass locally.
+- `cargo fmt --all` was applied to 19 previously unformatted Rust files (formatting only).
+- The Windows bundle command from the workflow (`npm run tauri -- build --features
+  vulkan,custom-protocol --bundles nsis,msi`) was run locally against the updated
+  `tauri.conf.json` (target dir `D:\t`, Ninja/vcvars): exit 0, producing
+  `Kaho_0.1.0_x64-setup.exe` (8,926,153 bytes) and `Kaho_0.1.0_x64_en-US.msi` (39,362,560
+  bytes). The previously documented artifacts in `target\release\bundle` (§4) were left
+  untouched.
+
+### 11.6 Not yet verified
+
+- The workflows have not been executed on GitHub yet (no push/tag run in this session); the
+  first tag run should be watched for runner-specific issues (Vulkan SDK install time, VBSCRIPT
+  state on `windows-2022`, the VS 2022 Enterprise `vcvars64.bat` path on the runner, AppImage
+  bundling on Ubuntu 24.04, `makepkg` in the Arch container).
+- The Windows CI test command (`cargo test --locked --workspace`) was validated locally in a
+  fresh target dir with the default Visual Studio CMake generator and no vcvars/Vulkan env
+  (82 tests passed in 3m04s), matching the `clippy-test` job's Windows leg.
+- Linux GUI smoke test (X11), AppImage launch, and installing the `.deb`/`.rpm`/Arch package on
+  real systems remain open.
+- Windows MSI/NSIS artifacts from CI remain unsigned.

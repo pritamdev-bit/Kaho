@@ -179,12 +179,13 @@ impl SttEngine {
         let mut ctx_params = WhisperContextParameters::default();
         ctx_params.flash_attn(config.flash_attn);
         ctx_params.use_gpu(config.use_gpu);
-        let ctx = WhisperContext::new_with_params(&config.model_path, ctx_params).map_err(
-            |source| SttError::Load {
-                path: config.model_path.display().to_string(),
-                source,
-            },
-        )?;
+        let ctx =
+            WhisperContext::new_with_params(&config.model_path, ctx_params).map_err(|source| {
+                SttError::Load {
+                    path: config.model_path.display().to_string(),
+                    source,
+                }
+            })?;
         let state = ctx.create_state()?;
         let template = build_template(&config);
         let vad = match &config.vad {
@@ -220,12 +221,13 @@ impl SttEngine {
     pub fn warm_up(&mut self) -> Result<(), SttError> {
         let mut params: FullParams<'static, 'static> =
             FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        let language: Option<&'static str> =
-            if self.config.language.is_empty() || self.config.language.eq_ignore_ascii_case("auto") {
-                None
-            } else {
-                Some(Box::leak(self.config.language.clone().into_boxed_str()))
-            };
+        let language: Option<&'static str> = if self.config.language.is_empty()
+            || self.config.language.eq_ignore_ascii_case("auto")
+        {
+            None
+        } else {
+            Some(Box::leak(self.config.language.clone().into_boxed_str()))
+        };
         params.set_language(language);
         params.set_no_context(true);
         params.set_suppress_blank(true);
@@ -390,8 +392,12 @@ fn build_template(config: &SttConfig) -> FullParams<'static, 'static> {
     }
 
     if let Some(vad) = &config.vad {
-        let vad_path: &'static str =
-            Box::leak(vad.model_path.to_string_lossy().into_owned().into_boxed_str());
+        let vad_path: &'static str = Box::leak(
+            vad.model_path
+                .to_string_lossy()
+                .into_owned()
+                .into_boxed_str(),
+        );
         params.set_vad_model_path(Some(vad_path));
         params.set_vad_params(build_vad_params(vad));
         params.enable_vad(true);

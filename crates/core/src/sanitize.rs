@@ -75,9 +75,10 @@ fn is_forbidden(c: char) -> bool {
 /// Unicode space separators that `char::is_whitespace` already covers, kept explicit for
 /// documentation and to catch any gaps.
 fn is_unicode_space(c: char) -> bool {
-    matches!(c,
-        '\u{00A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}'
-        | '\u{202F}' | '\u{205F}' | '\u{3000}'
+    matches!(
+        c,
+        '\u{00A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
     )
 }
 
@@ -96,25 +97,35 @@ mod tests {
     use super::*;
 
     fn has_forbidden(s: &str) -> bool {
-        s.chars().any(|c| is_forbidden(c) || c == '\n' || c == '\r' || c == '\t')
+        s.chars()
+            .any(|c| is_forbidden(c) || c == '\n' || c == '\r' || c == '\t')
     }
 
     #[test]
     fn newlines_tabs_and_cr_become_spaces() {
         assert_eq!(sanitize("hello\nworld\tfoo\r\nbar"), "hello world foo bar");
-        assert_eq!(sanitize("line1\u{2028}line2\u{2029}line3"), "line1 line2 line3");
+        assert_eq!(
+            sanitize("line1\u{2028}line2\u{2029}line3"),
+            "line1 line2 line3"
+        );
     }
 
     #[test]
     fn c0_c1_and_del_are_dropped() {
-        assert_eq!(sanitize("a\u{0000}b\u{0007}c\u{001B}d\u{007F}e\u{0081}f"), "abcdef");
+        assert_eq!(
+            sanitize("a\u{0000}b\u{0007}c\u{001B}d\u{007F}e\u{0081}f"),
+            "abcdef"
+        );
     }
 
     #[test]
     fn bidi_and_zero_width_are_dropped() {
         // Trojan Source style override between letters.
         assert_eq!(sanitize("abc\u{202E}def\u{202C}ghi"), "abcdefghi");
-        assert_eq!(sanitize("a\u{2066}b\u{2069}c\u{200E}d\u{200F}e\u{061C}f"), "abcdef");
+        assert_eq!(
+            sanitize("a\u{2066}b\u{2069}c\u{200E}d\u{200F}e\u{061C}f"),
+            "abcdef"
+        );
         assert_eq!(sanitize("a\u{200B}b\u{200C}c\u{200D}d\u{FEFF}e"), "abcde");
         assert_eq!(sanitize("a\u{00AD}b"), "ab");
     }
@@ -141,7 +152,10 @@ mod tests {
 
     #[test]
     fn devanagari_and_roman_text_survive() {
-        assert_eq!(sanitize("kal morning 10 baje meeting hai."), "kal morning 10 baje meeting hai.");
+        assert_eq!(
+            sanitize("kal morning 10 baje meeting hai."),
+            "kal morning 10 baje meeting hai."
+        );
         assert_eq!(sanitize("कल मीटिंग है।"), "कल मीटिंग है।");
     }
 
@@ -159,12 +173,16 @@ mod tests {
         ];
         let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
         let mut next = || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) as usize
         };
         for _ in 0..2000 {
             let len = next() % 60;
-            let input: String = (0..len).map(|_| alphabet[next() % alphabet.len()]).collect();
+            let input: String = (0..len)
+                .map(|_| alphabet[next() % alphabet.len()])
+                .collect();
             let out = sanitize_with_limit(&input, 40);
             assert!(!has_forbidden(&out), "forbidden char survived: {out:?}");
             assert!(out.chars().count() <= 40);

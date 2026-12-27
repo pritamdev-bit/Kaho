@@ -45,11 +45,7 @@ impl InjectError {
 
 /// Resolve the injection mode for the foreground app: a matching per-app override wins over the
 /// global mode. Matching is case-insensitive on the executable name.
-fn effective_mode<'a>(
-    global: &'a str,
-    exe: Option<&str>,
-    overrides: &'a [AppOverride],
-) -> &'a str {
+fn effective_mode<'a>(global: &'a str, exe: Option<&str>, overrides: &'a [AppOverride]) -> &'a str {
     if let Some(exe) = exe
         && let Some(o) = overrides.iter().find(|o| o.exe.eq_ignore_ascii_case(exe))
     {
@@ -151,8 +147,8 @@ pub fn inject(
 #[cfg(windows)]
 fn type_via_wm_char(text: &str) -> Result<bool, InjectError> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
-        GUITHREADINFO, SendMessageW, WM_CHAR,
+        GUITHREADINFO, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo,
+        GetWindowThreadProcessId, SendMessageW, WM_CHAR,
     };
 
     unsafe {
@@ -171,7 +167,11 @@ fn type_via_wm_char(text: &str) -> Result<bool, InjectError> {
             return Ok(false);
         }
         let mut class_buf = [0u16; 64];
-        let len = GetClassNameW(gti.hwndFocus, class_buf.as_mut_ptr(), class_buf.len() as i32);
+        let len = GetClassNameW(
+            gti.hwndFocus,
+            class_buf.as_mut_ptr(),
+            class_buf.len() as i32,
+        );
         if len <= 0 {
             return Ok(false);
         }
@@ -229,19 +229,14 @@ fn type_in_chunks(enigo: &mut Enigo, text: &str) -> Result<(), InjectError> {
 ///
 /// If the clipboard currently holds non-text data (image, files, …) we refuse instead of
 /// destroying it with a text-only backup (plan.md §9.5).
-fn paste_via_clipboard(
-    enigo: &mut Enigo,
-    text: &str,
-    delay_ms: u64,
-) -> Result<(), InjectError> {
+fn paste_via_clipboard(enigo: &mut Enigo, text: &str, delay_ms: u64) -> Result<(), InjectError> {
     #[cfg(windows)]
-    let backup =
-        win_clipboard::write_with_exclusions(text).map_err(InjectError::Clipboard)?;
+    let backup = win_clipboard::write_with_exclusions(text).map_err(InjectError::Clipboard)?;
 
     #[cfg(not(windows))]
     let (mut clipboard, previous) = {
-        let mut clipboard = arboard::Clipboard::new()
-            .map_err(|e| InjectError::Clipboard(e.to_string()))?;
+        let mut clipboard =
+            arboard::Clipboard::new().map_err(|e| InjectError::Clipboard(e.to_string()))?;
         let previous = clipboard.get_text().ok().map(zeroize::Zeroizing::new);
         clipboard
             .set_text(text.to_string())
@@ -300,7 +295,7 @@ mod win_clipboard {
         GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows_sys::Win32::System::Memory::{
-        GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
     };
     use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
     use zeroize::Zeroizing;
@@ -310,7 +305,10 @@ mod win_clipboard {
     const CF_LOCALE: u32 = 16;
 
     fn wide(s: &str) -> Vec<u16> {
-        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
     }
 
     fn open_clipboard() -> Result<(), String> {
@@ -395,7 +393,9 @@ mod win_clipboard {
         // SAFETY: RegisterClipboardFormatW only reads the null-terminated wide string.
         unsafe {
             (
-                RegisterClipboardFormatW(wide("ExcludeClipboardContentFromMonitorProcessing").as_ptr()),
+                RegisterClipboardFormatW(
+                    wide("ExcludeClipboardContentFromMonitorProcessing").as_ptr(),
+                ),
                 RegisterClipboardFormatW(wide("CanIncludeInClipboardHistory").as_ptr()),
                 RegisterClipboardFormatW(wide("CanUploadToCloudClipboard").as_ptr()),
             )

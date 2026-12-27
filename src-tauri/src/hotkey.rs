@@ -40,9 +40,7 @@ pub fn parse_hotkey(input: &str) -> Result<PttKey, String> {
         "rightctrl" | "right ctrl" | "right-ctrl" | "rctrl" | "rcontrol" | "rightcontrol" => {
             Some(VK_RCONTROL)
         }
-        "rightalt" | "right alt" | "right-alt" | "ralt" | "rmenu" | "rightmenu" => {
-            Some(VK_RMENU)
-        }
+        "rightalt" | "right alt" | "right-alt" | "ralt" | "rmenu" | "rightmenu" => Some(VK_RMENU),
         "leftctrl" | "left ctrl" | "left-ctrl" | "lctrl" | "lcontrol" | "leftcontrol" => {
             Some(VK_LCONTROL)
         }
@@ -78,10 +76,7 @@ mod tests {
             PttKey::Single(VK_RCONTROL)
         );
         assert_eq!(parse_hotkey("F8").unwrap(), PttKey::Single(VK_F8));
-        assert_eq!(
-            parse_hotkey("RightAlt").unwrap(),
-            PttKey::Single(VK_RMENU)
-        );
+        assert_eq!(parse_hotkey("RightAlt").unwrap(), PttKey::Single(VK_RMENU));
     }
 
     #[test]

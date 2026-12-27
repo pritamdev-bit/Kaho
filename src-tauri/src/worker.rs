@@ -50,7 +50,11 @@ struct WarmMic {
 fn open_recorder(settings: &Settings, paused: bool) -> Result<Recorder, AudioError> {
     let max_seconds = settings.max_seconds as f32;
     let device = settings.input_device.trim();
-    let device = if device.is_empty() { None } else { Some(device) };
+    let device = if device.is_empty() {
+        None
+    } else {
+        Some(device)
+    };
     let result = if paused {
         Recorder::open_paused(device, max_seconds)
     } else {
@@ -410,7 +414,10 @@ fn record_session(
 
     // Test hook: use a WAV file instead of the microphone (see scripts/e2e-test.ps1).
     if let Some(path) = test_wav {
-        crate::debug::log(&format!("record_session (test wav) start: {}", path.display()));
+        crate::debug::log(&format!(
+            "record_session (test wav) start: {}",
+            path.display()
+        ));
         show_pill(app);
         emit_pill(app, "recording", "Listening…", 0.0);
         set_status(app, "Recording", "Listening…", engine.is_some());

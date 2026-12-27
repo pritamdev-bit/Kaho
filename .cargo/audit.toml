@@ -1,0 +1,14 @@
+# cargo-audit configuration (read automatically from `.cargo/audit.toml`).
+#
+# Accepted advisories: all four are in the Linux-only D-Bus stack (zbus 5.x) pulled in by
+# tauri-plugin-single-instance 2.5.5. They are not compiled into the Windows binary, and the
+# latest plugin release (2.5.5, and 3.0.0-alpha.3) still requires zbus ^5.9, so there is no
+# fixed upgrade yet. Re-evaluate when tauri-plugin-single-instance moves to zbus 6.x.
+# Details and mitigation: research/phase6-results.md §5.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0724", # zbus 5.19.0: unknown D-Bus header field can cut a program off (fixed in zbus >= 6.9.0)
+    "RUSTSEC-2026-0370", # zvariant 5.15.1: unmaintained
+    "RUSTSEC-2026-0371", # zbus_names 4.3.5: unmaintained
+    "RUSTSEC-2026-0372", # zvariant_derive 5.15.1: unmaintained
+]

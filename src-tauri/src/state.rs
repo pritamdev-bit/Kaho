@@ -165,10 +165,7 @@ impl Settings {
             .filter_map(|e| {
                 let from = e.from.trim().to_string();
                 let to = e.to.trim().to_string();
-                if from.is_empty()
-                    || from.chars().count() > 100
-                    || to.chars().count() > 100
-                {
+                if from.is_empty() || from.chars().count() > 100 || to.chars().count() > 100 {
                     None
                 } else {
                     Some(WordBankEntry { from, to })

@@ -25,13 +25,17 @@ fn ensure_settings_window(window: &WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_status(state: State<AppState>) -> StatusInfo {
-    state.status.lock().map(|s| s.clone()).unwrap_or(StatusInfo {
-        state: "Error".to_string(),
-        message: "status unavailable".to_string(),
-        model: String::new(),
-        model_path: String::new(),
-        model_ready: false,
-    })
+    state
+        .status
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or(StatusInfo {
+            state: "Error".to_string(),
+            message: "status unavailable".to_string(),
+            model: String::new(),
+            model_path: String::new(),
+            model_ready: false,
+        })
 }
 
 #[tauri::command]
@@ -193,7 +197,10 @@ fn model_recommendation(id: &str) -> &'static str {
 }
 
 #[tauri::command]
-pub fn list_models(window: WebviewWindow, state: State<AppState>) -> Result<Vec<ModelInfo>, String> {
+pub fn list_models(
+    window: WebviewWindow,
+    state: State<AppState>,
+) -> Result<Vec<ModelInfo>, String> {
     ensure_settings_window(&window)?;
     Ok(models::MODELS
         .iter()

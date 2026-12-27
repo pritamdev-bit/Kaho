@@ -2,7 +2,9 @@
 
 #[cfg(windows)]
 pub fn peak_rss_bytes() -> Option<u64> {
-    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     // SAFETY: `GetCurrentProcess` returns a pseudo-handle; `pmc` is a valid zeroed struct with
