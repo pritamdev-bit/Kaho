@@ -45,10 +45,11 @@ uses for your dictation.
 - **App icon** — the TR monogram, processed to a transparent rounded square and generated for
   Windows `.ico`, macOS `.icns`, PNGs, Store/Square logos and Android/iOS.
 - **Push-to-talk** - hold **Right Ctrl** (default), or choose Right Alt, F8, F9 or
-  Ctrl+Alt+Space in Settings. Single keys are polled with `GetAsyncKeyState` (Windows
-  `RegisterHotKey` cannot register a modifier alone) and are not consumed. **Activation →
-  Toggle** makes PTT press-once-to-start / press-again-to-stop for the whole session (hold
-  remains the default). In toggle mode the pill shows **Listening.** until the second press.
+  Ctrl+Alt+Space in Settings. Single keys are polled with `GetAsyncKeyState` on Windows and
+  X11 `QueryKeymap` on Linux (X11 sessions) — `RegisterHotKey`/X11 grabs cannot register a
+  modifier alone without consuming it — and are not consumed. **Activation → Toggle** makes
+  PTT press-once-to-start / press-again-to-stop for the whole session (hold remains the
+  default). In toggle mode the pill shows **Listening.** until the second press.
 - **Cancel chord** - **Ctrl+Alt+Esc** (rebindable) cancels recording or a queued
   transcription, either while the key is held or during toggle mode. It is registered with
   the OS only while a session is recording/transcribing and unregistered on every exit path
@@ -339,9 +340,12 @@ Runtime dependencies are declared in `src-tauri/tauri.conf.json` (`bundle.linux.
 
 Linux notes:
 
-- Single-key PTT polling is Windows-only (`foreground::key_down` is a stub on non-Windows).
-  On Linux choose a combo binding in Settings, e.g. `Ctrl+Alt+Space`; the default `RightCtrl`
-  will not trigger.
+- Single-key PTT works on Linux **X11** sessions (Right Ctrl default, polled via X11
+  `QueryKeymap`), as well as combo bindings. Global shortcuts and key-state polling are
+  X11-only for now: on **Wayland** (the default on many distros) use an X11 session; Wayland
+  support is future work.
+- Foreground-window checks (blocklist, elevated-window refusal, per-app overrides and
+  same-window undo) are still Windows-only and are skipped on Linux.
 - The AppImage needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` on 22.04) or run it
   with `--appimage-extract-and-run`.
 - Packages built on Ubuntu 24.04 require glibc 2.39+ (Ubuntu 24.04+, Fedora 40+, current Arch).
@@ -382,8 +386,9 @@ numbers are in [`research/phase6-results.md`](research/phase6-results.md):
 - **Other platforms / clean VM:** Linux packages (AppImage, `.deb`, `.rpm`, Arch) are built by
   the release workflow, but a real Linux X11 GUI smoke test and an Arch install test have not
   been run yet; macOS is deferred. The Windows installer has not been tested on a clean VM.
-  Single-key PTT polling is Windows-only; combo bindings are the portable path until
-  non-Windows key-state polling is implemented.
+  Single-key PTT polling works on Windows and Linux X11; Wayland is not supported yet
+  (global shortcuts and key-state polling need a Wayland/portal implementation), and
+  foreground-window checks remain Windows-only.
 - **`cargo audit`:** 1 vulnerability + 3 unmaintained warnings in the Linux-only `zbus` D-Bus
   stack pulled by `tauri-plugin-single-instance` 2.5.5; not compiled on Windows and no fixed
   upstream plugin release exists yet (2.5.5 and 3.0.0-alpha.3 still require `zbus ^5.9`).

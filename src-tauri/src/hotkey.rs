@@ -3,7 +3,7 @@
 //!
 //! Windows' `RegisterHotKey` (used by `tauri-plugin-global-shortcut`) cannot register a
 //! modifier key on its own, so single-key bindings are watched by a small polling thread
-//! using `GetAsyncKeyState` instead.
+//! (`GetAsyncKeyState` on Windows, X11 `QueryKeymap` on Linux) instead.
 
 use tauri_plugin_global_shortcut::Shortcut;
 
@@ -11,7 +11,7 @@ use tauri_plugin_global_shortcut::Shortcut;
 pub enum PttKey {
     /// A key combination registered with `tauri-plugin-global-shortcut`.
     Combo(Shortcut),
-    /// A single virtual-key code watched with `GetAsyncKeyState` (hold to talk).
+    /// A single virtual-key code watched by the polling thread (hold to talk).
     Single(u16),
 }
 

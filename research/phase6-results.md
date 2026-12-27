@@ -235,19 +235,20 @@ separate process per case (`%TEMP%\opencode\perf-measure.ps1`):
 - `#[cfg]` guards reviewed in `src-tauri/src/{foreground,injector,hotkey,worker,commands}.rs`
   and `crates/core/src/audio.rs` (cpal):
   - `foreground.rs`: Windows implementation (GetForegroundWindow, integrity level,
-    `GetAsyncKeyState` modifier/key polling) is under `#[cfg(windows)]`; non-Windows stubs
-    return `None`/`false`.
+    `GetAsyncKeyState` modifier/key polling) is under `#[cfg(windows)]`; Linux X11 key-state
+    polling (`QueryKeymap` + keyboard mapping via `x11rb`) is under `#[cfg(target_os =
+    "linux")]`; macOS/other stubs return `None`/`false`. Foreground-window identity is still
+    Windows-only (Linux returns `None`).
   - `injector.rs`: Notepad `WM_CHAR` path and raw Win32 clipboard (`win_clipboard`) are
     `#[cfg(windows)]`; paste uses `arboard` on other platforms and `Key::Meta` on macOS vs
     `Key::Control` elsewhere.
   - No Windows-only imports leak outside cfg blocks; `cargo clippy --workspace --all-targets
     --locked -- -D warnings` is clean on Windows for both library and binary targets.
-- **Known cross-platform limitation (documented, not a build failure):** single-key PTT
-  polling relies on `foreground::key_down`, whose non-Windows stub always returns `false`.
-  Combo bindings (e.g. `Ctrl+Alt+Space`) registered through `tauri-plugin-global-shortcut`
-  are the portable path; single modifier keys need a platform key-state implementation on
-  macOS/Linux (or should be hidden/disabled there in a future change). Single-key polling in
-  the Settings UI is otherwise available on all platforms.
+- **Cross-platform single-key PTT:** originally single-key polling relied on
+  `foreground::key_down`, whose non-Windows stub always returned `false`, so Linux users had
+  to use a combo binding. This was fixed after v0.1.0 for Linux X11 sessions (see §12);
+  macOS still uses the stub, and Wayland remains unsupported because `global-hotkey` is
+  X11-only and Wayland has no global key-state API for regular clients.
 - **Linux X11 / macOS builds and smoke tests were NOT run** (Windows-only machine, no
   GTK/WebKit or macOS SDK/Xcode). Plan §13's "Linux/macOS guards intact" is verified by code
   review and cfg structure only; a real cross-platform smoke test remains open.
@@ -494,3 +495,37 @@ Fourth `v0.1.0` run ([run 52142266411](https://github.com/pritamdev-bit/Kaho/act
 - GitHub renames the hidden `.SRCINFO` release asset to `default.SRCINFO` on upload; rename
   it back to `.SRCINFO` if publishing the `PKGBUILD` to the AUR. The `pacman-src` Actions
   artifact keeps the original `.SRCINFO` name.
+
+## 12. Linux X11 single-key PTT (post-v0.1.0)
+
+The v0.1.0 release notes told Linux users to use a combo binding because single-key polling
+was Windows-only. That was a real UX gap: the default `RightCtrl` binding did nothing on
+Linux. It is now implemented for Linux X11 sessions.
+
+- `src-tauri/src/foreground.rs` gained a `#[cfg(target_os = "linux")]` implementation using
+  `x11rb` 0.13 (already in the dependency graph via `enigo`/`arboard`/`global-hotkey`):
+  - connects lazily to `$DISPLAY` (`x11rb::connect(None)`), reads the keyboard mapping
+    (`get_keyboard_mapping`) once and caches keysym -> keycode lookups;
+  - `key_down(vk)` maps the app's Win32 virtual-key codes to X11 keysyms
+    (`VK_RCONTROL` -> `Control_R`, `VK_RMENU` -> `Alt_R`/`ISO_Level3_Shift`/`Meta_R`,
+    `VK_F7`..`VK_F10`, `VK_PAUSE`, left/right modifiers) and checks the pressed-key bitmap
+    returned by `query_keymap`;
+  - `modifiers_down()` checks Ctrl/Alt/AltGr/Shift/Super/Meta, so the pre-injection modifier
+    wait also works on Linux;
+  - connection failures (no X11 display, e.g. Wayland) are logged once and retried at most
+    every 5 seconds, so the 10 ms polling thread does not spin on failed connects;
+  - `foreground_info()`/`current_integrity()` still return `None` on Linux (blocklist, UIPI,
+    per-app overrides and same-window undo remain Windows-only).
+- `src-tauri/Cargo.toml` adds `x11rb = "0.13"` under
+  `[target.'cfg(target_os = "linux")'.dependencies]`; `Cargo.lock` only gains the dependency
+  edge (x11rb 0.13.2 was already locked).
+- Unit tests in `foreground.rs` (run on Linux CI) cover the VK -> keysym mapping and the
+  X11 keymap bit layout.
+- Validation: the Linux module was extracted into a scratch crate and type-checked/clippy'd
+  with `-D warnings` on Windows against x11rb 0.13.2 (2 tests passed); the ubuntu-24.04 CI
+  job compiles and tests the real crate. A real Linux X11 GUI smoke test (holding Right Ctrl
+  and dictating) is still open.
+- Wayland: `global-hotkey` 0.8 is X11-only (no portal/Wayland backend), and Wayland does not
+  expose global key state to regular clients. Kaho on Linux therefore requires an X11
+  session for now; Wayland support (e.g. XDG GlobalShortcuts portal) remains future work.
+- Release notes in `.github/workflows/release.yml` and the README were updated accordingly.

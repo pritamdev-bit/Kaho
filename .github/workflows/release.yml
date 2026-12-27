@@ -288,7 +288,7 @@ jobs:
           notes="$(cat <<'EOF'
           **Windows installers are unsigned.** SmartScreen will warn on first run; see the README for signing status.
 
-          **Linux:** packages are built on Ubuntu 24.04 and need glibc 2.39+ (Ubuntu 24.04+, Fedora 40+, current Arch Linux). Use a combo push-to-talk binding (for example `Ctrl+Alt+Space`) in Settings; single-key polling is Windows-only. The AppImage needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04) or run it with `--appimage-extract-and-run`.
+          **Linux:** packages are built on Ubuntu 24.04 and need glibc 2.39+ (Ubuntu 24.04+, Fedora 40+, current Arch Linux). Single-key push-to-talk works on X11 sessions (Right Ctrl default); Wayland is not supported yet, so log into an X11 session. The AppImage needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04) or run it with `--appimage-extract-and-run`.
 
           **Arch:** install `kaho-bin-*.pkg.tar.zst` with `sudo pacman -U`, or build from `Kaho_*_x86_64.tar.gz` + `PKGBUILD` with `makepkg`.
 

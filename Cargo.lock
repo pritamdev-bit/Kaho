@@ -1770,6 +1770,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "windows-sys 0.59.0",
+ "x11rb",
  "zeroize",
 ]
 

@@ -45,3 +45,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
 ] }
+
+# X11 keyboard-map polling for single-key push-to-talk on Linux (X11 sessions).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
