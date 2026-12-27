@@ -529,3 +529,7 @@ Linux. It is now implemented for Linux X11 sessions.
   expose global key state to regular clients. Kaho on Linux therefore requires an X11
   session for now; Wayland support (e.g. XDG GlobalShortcuts portal) remains future work.
 - Release notes in `.github/workflows/release.yml` and the README were updated accordingly.
+
+Shipped in **v0.1.1** (version bumped in `Cargo.toml`, `src-tauri/Cargo.toml`, `Cargo.lock`,
+`package.json`, `package-lock.json` and `src-tauri/tauri.conf.json`); the `v0.1.1` tag rebuilds
+all Windows and Linux packages with the Linux X11 single-key PTT fix.
