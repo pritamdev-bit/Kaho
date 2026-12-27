@@ -48,7 +48,8 @@ jobs:
           $installer = Join-Path $env:RUNNER_TEMP "VulkanSDK-$ver.exe"
           curl.exe -fsSL -o $installer "https://sdk.lunarg.com/sdk/download/$ver/windows/vulkan-sdk.exe"
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed ($LASTEXITCODE)" }
-          $installArgs = @("--root=$sdk", '--accept-licenses', '--accept-messages', '--default-answer', '--confirm-command', 'install')
+          # --accept-messages and --default-answer are mutually exclusive in QtIFW.
+          $installArgs = @("--root=$sdk", '--accept-licenses', '--default-answer', '--confirm-command', 'install')
           $proc = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Vulkan SDK installer failed ($($proc.ExitCode))" }
           if (-not (Test-Path "$sdk\Lib\vulkan-1.lib")) { throw "Vulkan SDK missing at $sdk (Lib\vulkan-1.lib)" }

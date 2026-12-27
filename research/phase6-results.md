@@ -325,8 +325,9 @@ intentionally skipped for now.
 - `.github/workflows/release.yml` (triggers: `push` tags `v*`, `workflow_dispatch`):
   - `ci`: calls `ci.yml` as a reusable workflow, so builds only start after CI passes.
   - `windows` (`windows-2022`): installs Vulkan SDK 1.4.370.0 with the LunarG installer
-    (`--root=C:\VulkanSDK\1.4.370.0 --accept-licenses --accept-messages --default-answer
-    --confirm-command install`), enables the `VBSCRIPT` optional feature via DISM when it is
+    (`--root=C:\VulkanSDK\1.4.370.0 --accept-licenses --default-answer --confirm-command
+    install`; `--accept-messages` and `--default-answer` are mutually exclusive in QtIFW),
+    enables the `VBSCRIPT` optional feature via DISM when it is
     disabled (WiX `light.exe` needs it for MSI), sets `LIBCLANG_PATH=C:\Program Files\LLVM\bin`,
     then runs `npm run tauri -- build --features vulkan,custom-protocol --bundles nsis,msi`
     inside `cmd` after `vcvars64.bat` (VS 2022 Enterprise) with `CMAKE_GENERATOR=Ninja`, the
@@ -433,3 +434,24 @@ releases (2.5.5 and 3.0.0-alpha.3) still require `zbus ^5.9`, so there is no fix
 - Linux GUI smoke test (X11), AppImage launch, and installing the `.deb`/`.rpm`/Arch package on
   real systems remain open.
 - Windows MSI/NSIS artifacts from CI remain unsigned.
+
+### 11.7 First `v0.1.0` run (2026-12-27)
+
+The first tag run ([run 52132957705](https://github.com/pritamdev-bit/Kaho/actions/runs/52132957705))
+validated most of the pipeline:
+
+- CI gate: all five jobs passed (fmt, frontend, clippy + tests on Ubuntu 24.04 and
+  Windows Server 2022, cargo audit).
+- Linux job: passed; produced `linux-bundles` (AppImage, `.deb`, `.rpm`, ~120 MB) and
+  `pacman-src` (`Kaho_0.1.0_x86_64.tar.gz`, `PKGBUILD`, `.SRCINFO`).
+- Arch job: passed; produced `arch-package` (`kaho-bin-0.1.0-1-x86_64.pkg.tar.zst`, ~11 MB)
+  via `makepkg` in `archlinux:base-devel`.
+- Windows job: failed at "Install Vulkan SDK 1.4.370.0" before building. The LunarG QtIFW
+  installer rejects `--accept-messages` together with `--default-answer` ("The following
+  options are mutually exclusive: accept-messages, default-answer."). Reproduced locally with
+  the same installer; the fix removes `--accept-messages` (matching the flags used by other
+  projects' CI). The release job was skipped because Windows failed, so no GitHub release was
+  published.
+
+The fix was committed and the `v0.1.0` tag was moved to the fixed commit to re-run the
+pipeline.
