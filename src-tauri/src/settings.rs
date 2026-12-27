@@ -82,6 +82,47 @@ mod tests {
     }
 
     #[test]
+    fn new_settings_are_validated() {
+        use crate::state::AppOverride;
+
+        let s = Settings {
+            output_mode: "bogus".into(),
+            vad_threshold: 9.0,
+            input_device: "  Mic  ".into(),
+            app_overrides: vec![
+                AppOverride {
+                    exe: " WINWORD.EXE ".into(),
+                    mode: " PASTE ".into(),
+                },
+                AppOverride {
+                    exe: "".into(),
+                    mode: "paste".into(),
+                },
+                AppOverride {
+                    exe: "foo.exe".into(),
+                    mode: "bogus".into(),
+                },
+                AppOverride {
+                    exe: "winword.exe".into(),
+                    mode: "type".into(),
+                },
+            ],
+            undo_hotkey: "not a hotkey".into(),
+            cancel_hotkey: "Ctrl+Alt+X".into(),
+            ..Settings::default()
+        }
+        .validate();
+        assert_eq!(s.output_mode, "roman");
+        assert_eq!(s.vad_threshold, 0.9);
+        assert_eq!(s.input_device, "Mic");
+        assert_eq!(s.app_overrides.len(), 1);
+        assert_eq!(s.app_overrides[0].exe, "winword.exe");
+        assert_eq!(s.app_overrides[0].mode, "type");
+        assert_eq!(s.undo_hotkey, crate::state::DEFAULT_UNDO_HOTKEY);
+        assert_eq!(s.cancel_hotkey, "Ctrl+Alt+X");
+    }
+
+    #[test]
     fn word_bank_roundtrip_and_validation() {
         use hinglish_core::wordbank::WordBankEntry;
 

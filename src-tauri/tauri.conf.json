@@ -15,7 +15,7 @@
         "label": "settings",
         "title": "कaho — Settings",
         "width": 1000,
-        "height": 840,
+        "height": 920,
         "minWidth": 720,
         "minHeight": 600,
         "resizable": true,

@@ -24,6 +24,8 @@ fn main() {
                 "list_models",
                 "download_model",
                 "delete_model",
+                "list_input_devices",
+                "clear_history",
                 "quit_app",
             ]),
         ),

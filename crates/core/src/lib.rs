@@ -12,6 +12,7 @@
 //! - [`wordbank`]: user-defined word/phrase replacements for common misspellings.
 
 pub mod audio;
+pub mod format;
 pub mod history;
 pub mod models;
 pub mod sanitize;

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use enigo::{Direction, Enigo, Key, Keyboard, Settings as EnigoSettings};
 
 use crate::foreground;
+use crate::state::AppOverride;
 
 #[derive(Debug)]
 pub enum InjectError {
@@ -42,11 +43,27 @@ impl InjectError {
     }
 }
 
+/// Resolve the injection mode for the foreground app: a matching per-app override wins over the
+/// global mode. Matching is case-insensitive on the executable name.
+fn effective_mode<'a>(
+    global: &'a str,
+    exe: Option<&str>,
+    overrides: &'a [AppOverride],
+) -> &'a str {
+    if let Some(exe) = exe
+        && let Some(o) = overrides.iter().find(|o| o.exe.eq_ignore_ascii_case(exe))
+    {
+        return o.mode.as_str();
+    }
+    global
+}
+
 /// Inject already-sanitised text into the foreground window.
 pub fn inject(
     text: &str,
     mode: &str,
     blocklist: &[String],
+    app_overrides: &[AppOverride],
     paste_delay_ms: u64,
 ) -> Result<(), InjectError> {
     if text.is_empty() {
@@ -94,6 +111,13 @@ pub fn inject(
         "inject: modifiers released after {} ms",
         started.elapsed().as_millis()
     ));
+
+    let mode = effective_mode(
+        mode,
+        fg.as_ref().map(|f| f.exe_name.as_str()),
+        app_overrides,
+    );
+    crate::debug::log(&format!("inject: effective mode={mode}"));
 
     // 3. Paste mode uses the clipboard.
     if mode == "paste" {
@@ -466,5 +490,35 @@ mod win_clipboard {
             }
             CloseClipboard();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ov(exe: &str, mode: &str) -> AppOverride {
+        AppOverride {
+            exe: exe.to_string(),
+            mode: mode.to_string(),
+        }
+    }
+
+    #[test]
+    fn per_app_override_wins_case_insensitively() {
+        let overrides = vec![ov("WINWORD.EXE", "paste"), ov("notepad.exe", "type")];
+        assert_eq!(
+            effective_mode("type", Some("winword.exe"), &overrides),
+            "paste"
+        );
+        assert_eq!(
+            effective_mode("paste", Some("Notepad.exe"), &overrides),
+            "type"
+        );
+        assert_eq!(
+            effective_mode("type", Some("opencode-desktop.exe"), &overrides),
+            "type"
+        );
+        assert_eq!(effective_mode("paste", None, &overrides), "paste");
     }
 }

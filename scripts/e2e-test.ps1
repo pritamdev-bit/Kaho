@@ -22,6 +22,7 @@ param(
     [switch]$UseMic,
     [switch]$Combo,
     [switch]$Paste,
+    [string]$SettingsJson = "",
     [string]$WordBank = "",
     [switch]$ExpectEmpty
 )
@@ -112,7 +113,9 @@ try {
     $testSettings = Join-Path $env:TEMP "hinglish-e2e-settings.json"
     Remove-Item $testSettings -ErrorAction SilentlyContinue
     $env:HINGLISH_TEST_SETTINGS = $testSettings
-    if ($Paste) {
+    if ($SettingsJson) {
+        Set-Content -Path $testSettings -Value $SettingsJson -Encoding utf8
+    } elseif ($Paste) {
         Set-Content -Path $testSettings -Value '{"injection_mode":"paste","paste_delay_ms":250}' -Encoding utf8
     }
     if ($Combo) {

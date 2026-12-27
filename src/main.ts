@@ -2,18 +2,34 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 type WordBankEntry = { from: string; to: string };
+type AppOverride = { exe: string; mode: string };
 
 type Settings = {
   hotkey: string;
+  undo_hotkey: string;
+  cancel_hotkey: string;
   model: string;
   language: string;
   max_seconds: number;
   vad: boolean;
+  vad_threshold: number;
+  input_device: string;
+  output_mode: string;
+  capitalize: boolean;
+  punctuation: boolean;
   injection_mode: string;
   paste_delay_ms: number;
+  app_overrides: AppOverride[];
   blocklist: string[];
-  history_enabled: boolean;
   word_bank: WordBankEntry[];
+};
+
+type DeviceInfo = {
+  name: string;
+  is_default: boolean;
+  sample_rate: number;
+  channels: number;
+  sample_format: string;
 };
 
 type ModelInfo = {
@@ -38,7 +54,7 @@ type Status = {
   model_ready: boolean;
 };
 
-type DictationResult = { raw: string; roman: string; final: string };
+type DictationResult = { raw: string; converted: string; final: string };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -51,6 +67,16 @@ let deleteTimer: number | undefined;
 
 function renderStatus(status: Status) {
   $("status").textContent = `${status.state} — ${status.message} (model: ${status.model})`;
+}
+
+function setSelectWithCustom(select: HTMLSelectElement, value: string) {
+  if (!Array.from(select.options).some((o) => o.value === value)) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = `Custom: ${value}`;
+    select.appendChild(opt);
+  }
+  select.value = value;
 }
 
 function parseWordBank(text: string): { entries: WordBankEntry[]; ignored: number } {
@@ -73,6 +99,52 @@ function parseWordBank(text: string): { entries: WordBankEntry[]; ignored: numbe
     entries.push({ from, to });
   }
   return { entries, ignored };
+}
+
+function parseAppOverrides(text: string): { entries: AppOverride[]; ignored: number } {
+  const entries: AppOverride[] = [];
+  let ignored = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^(.+?)\s*(?:=>|->|=)\s*(.*)$/);
+    if (!m) {
+      ignored++;
+      continue;
+    }
+    const exe = m[1].trim();
+    const mode = m[2].trim().toLowerCase();
+    if (!exe || (mode !== "type" && mode !== "paste")) {
+      ignored++;
+      continue;
+    }
+    entries.push({ exe, mode });
+  }
+  return { entries, ignored };
+}
+
+async function refreshDevices(selected?: string) {
+  const devices = await invoke<DeviceInfo[]>("list_input_devices");
+  const select = $<HTMLSelectElement>("input-device");
+  const current = selected ?? select.value ?? "";
+  select.innerHTML = "";
+  const def = document.createElement("option");
+  def.value = "";
+  def.textContent = "System default";
+  select.appendChild(def);
+  for (const d of devices) {
+    const opt = document.createElement("option");
+    opt.value = d.name;
+    opt.textContent = `${d.name}${d.is_default ? " (default)" : ""}`;
+    select.appendChild(opt);
+  }
+  if (current && !devices.some((d) => d.name === current)) {
+    const opt = document.createElement("option");
+    opt.value = current;
+    opt.textContent = `Unavailable: ${current}`;
+    select.appendChild(opt);
+  }
+  select.value = current;
 }
 
 async function refreshModels(selectedId?: string) {
@@ -249,44 +321,55 @@ async function load() {
 
   const settings = await invoke<Settings>("get_settings");
   savedModelId = settings.model;
-  const hotkeySelect = $<HTMLSelectElement>("hotkey");
-  if (!Array.from(hotkeySelect.options).some((o) => o.value === settings.hotkey)) {
-    const opt = document.createElement("option");
-    opt.value = settings.hotkey;
-    opt.textContent = `Custom: ${settings.hotkey}`;
-    hotkeySelect.appendChild(opt);
-  }
-  hotkeySelect.value = settings.hotkey;
+  setSelectWithCustom($<HTMLSelectElement>("hotkey"), settings.hotkey);
+  setSelectWithCustom($<HTMLSelectElement>("undo-hotkey"), settings.undo_hotkey);
+  setSelectWithCustom($<HTMLSelectElement>("cancel-hotkey"), settings.cancel_hotkey);
+  $("undo-hint").textContent = settings.undo_hotkey;
   $<HTMLSelectElement>("language").value = settings.language;
+  $<HTMLSelectElement>("output-mode").value = settings.output_mode;
   $<HTMLInputElement>("max-seconds").value = String(settings.max_seconds);
   $<HTMLInputElement>("vad").checked = settings.vad;
+  $<HTMLInputElement>("vad-threshold").value = String(settings.vad_threshold);
+  $<HTMLInputElement>("capitalize").checked = settings.capitalize;
+  $<HTMLInputElement>("punctuation").checked = settings.punctuation;
   $<HTMLSelectElement>("injection-mode").value = settings.injection_mode;
   $<HTMLInputElement>("paste-delay").value = String(settings.paste_delay_ms ?? 250);
   $<HTMLTextAreaElement>("blocklist").value = (settings.blocklist ?? []).join("\n");
-  $<HTMLInputElement>("history-enabled").checked = settings.history_enabled;
+  $<HTMLTextAreaElement>("app-overrides").value = (settings.app_overrides ?? [])
+    .map((o) => `${o.exe} = ${o.mode}`)
+    .join("\n");
   $<HTMLTextAreaElement>("word-bank").value = (settings.word_bank ?? [])
     .map((e) => (e.to ? `${e.from} = ${e.to}` : `${e.from} =`))
     .join("\n");
 
+  await refreshDevices(settings.input_device);
   await refreshModels(settings.model);
 }
 
 $("save").addEventListener("click", async () => {
   const saveButton = $<HTMLButtonElement>("save");
   const wordBank = parseWordBank($<HTMLTextAreaElement>("word-bank").value);
+  const appOverrides = parseAppOverrides($<HTMLTextAreaElement>("app-overrides").value);
   const settings: Settings = {
     hotkey: $<HTMLSelectElement>("hotkey").value.trim(),
+    undo_hotkey: $<HTMLSelectElement>("undo-hotkey").value.trim(),
+    cancel_hotkey: $<HTMLSelectElement>("cancel-hotkey").value.trim(),
     model: $<HTMLSelectElement>("model").value,
     language: $<HTMLSelectElement>("language").value,
     max_seconds: Number($<HTMLInputElement>("max-seconds").value) || 60,
     vad: $<HTMLInputElement>("vad").checked,
+    vad_threshold: Number($<HTMLInputElement>("vad-threshold").value) || 0.5,
+    input_device: $<HTMLSelectElement>("input-device").value,
+    output_mode: $<HTMLSelectElement>("output-mode").value,
+    capitalize: $<HTMLInputElement>("capitalize").checked,
+    punctuation: $<HTMLInputElement>("punctuation").checked,
     injection_mode: $<HTMLSelectElement>("injection-mode").value,
     paste_delay_ms: Number($<HTMLInputElement>("paste-delay").value) || 250,
+    app_overrides: appOverrides.entries,
     blocklist: $<HTMLTextAreaElement>("blocklist")
       .value.split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean),
-    history_enabled: $<HTMLInputElement>("history-enabled").checked,
     word_bank: wordBank.entries,
   };
   saveButton.disabled = true;
@@ -294,13 +377,16 @@ $("save").addEventListener("click", async () => {
   try {
     const saved = await invoke<Settings>("save_settings", { settings });
     savedModelId = saved.model;
+    $("undo-hint").textContent = saved.undo_hotkey;
     $<HTMLTextAreaElement>("word-bank").value = (saved.word_bank ?? [])
       .map((e) => (e.to ? `${e.from} = ${e.to}` : `${e.from} =`))
       .join("\n");
+    $<HTMLTextAreaElement>("app-overrides").value = (saved.app_overrides ?? [])
+      .map((o) => `${o.exe} = ${o.mode}`)
+      .join("\n");
+    const ignored = wordBank.ignored + appOverrides.ignored;
     $("save-result").textContent =
-      wordBank.ignored > 0
-        ? `Saved. ${wordBank.ignored} line(s) ignored (use wrong = correct).`
-        : "Saved.";
+      ignored > 0 ? `Saved. ${ignored} line(s) ignored (check formats).` : "Saved.";
     renderStatus(await invoke<Status>("get_status"));
     renderModelDialog();
   } catch (e) {
@@ -324,6 +410,19 @@ modelDialog.addEventListener("close", () => {
   void refreshModels($<HTMLSelectElement>("model").value);
 });
 
+$("refresh-devices").addEventListener("click", () => {
+  void refreshDevices($<HTMLSelectElement>("input-device").value);
+});
+
+$("clear-history").addEventListener("click", async () => {
+  try {
+    await invoke("clear_history");
+    $("clear-history-result").textContent = "Cleared.";
+  } catch (e) {
+    $("clear-history-result").textContent = `Could not clear: ${String(e)}`;
+  }
+});
+
 listen<ModelDownloadProgress>("model-download-progress", (event) => {
   const p = event.payload;
   if (p.id !== downloadingId) return;
@@ -338,13 +437,13 @@ listen<ModelDownloadProgress>("model-download-progress", (event) => {
 
 function clearScratchpad() {
   $("raw").textContent = "";
-  $("roman").textContent = "";
+  $("converted").textContent = "";
   $("final").textContent = "";
 }
 
 listen<DictationResult>("dictation-result", (event) => {
   $("raw").textContent = event.payload.raw;
-  $("roman").textContent = event.payload.roman;
+  $("converted").textContent = event.payload.converted;
   $("final").textContent = event.payload.final;
 });
 listen<Status>("status-changed", (event) => renderStatus(event.payload));

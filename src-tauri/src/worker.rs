@@ -8,11 +8,12 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use hinglish_core::audio::{RecordedAudio, Recorder};
+use hinglish_core::audio::{AudioError, RecordedAudio, Recorder};
+use hinglish_core::format;
 use hinglish_core::models;
 use hinglish_core::sanitize;
 use hinglish_core::stt::{SttConfig, SttEngine, VadConfig};
-use hinglish_core::transliterate::Converter;
+use hinglish_core::transliterate::{Converter, OutputMode};
 use hinglish_core::wordbank;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -24,7 +25,7 @@ use crate::state::{AppState, PillStatus, Settings, WorkerCommand};
 #[derive(Clone, Serialize)]
 struct DictationResult {
     raw: String,
-    roman: String,
+    converted: String,
     #[serde(rename = "final")]
     final_text: String,
 }
@@ -44,11 +45,38 @@ struct WarmMic {
     idle_since: Instant,
 }
 
+/// Open a recorder for the configured input device, falling back to the system default when the
+/// selected device is missing.
+fn open_recorder(settings: &Settings, paused: bool) -> Result<Recorder, AudioError> {
+    let max_seconds = settings.max_seconds as f32;
+    let device = settings.input_device.trim();
+    let device = if device.is_empty() { None } else { Some(device) };
+    let result = if paused {
+        Recorder::open_paused(device, max_seconds)
+    } else {
+        Recorder::start(device, max_seconds)
+    };
+    match result {
+        Ok(rec) => Ok(rec),
+        Err(AudioError::DeviceNotFound(name)) => {
+            crate::debug::log(&format!(
+                "input device `{name}` not found; falling back to the system default"
+            ));
+            if paused {
+                Recorder::open_paused(None, max_seconds)
+            } else {
+                Recorder::start(None, max_seconds)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Open the microphone stream ahead of time and wait until it is actually delivering audio.
 /// Returns `None` if the device cannot be opened or delivers no samples.
 fn open_warm_mic(settings: &Settings) -> Option<WarmMic> {
     let started = Instant::now();
-    let rec = match Recorder::open_paused(None, settings.max_seconds as f32) {
+    let rec = match open_recorder(settings, true) {
         Ok(r) => r,
         Err(e) => {
             crate::debug::log(&format!("warm mic open error: {e}"));
@@ -69,9 +97,10 @@ fn open_warm_mic(settings: &Settings) -> Option<WarmMic> {
         return None;
     }
     crate::debug::log(&format!(
-        "warm mic ready after {} ms (captured={:.2}s)",
+        "warm mic ready after {} ms (captured={:.2}s, device={})",
         started.elapsed().as_millis(),
-        captured
+        captured,
+        rec.device_name()
     ));
     Some(WarmMic {
         rec,
@@ -122,10 +151,13 @@ fn worker_main(
                         let mut reload = reload;
                         while let Ok(cmd) = rx.try_recv() {
                             if let WorkerCommand::ReloadSettings(new_settings) = cmd {
+                                let new_settings = *new_settings;
                                 if engine_affecting_changed(&settings, &new_settings) {
                                     reload = true;
                                 }
-                                if settings.max_seconds != new_settings.max_seconds {
+                                if settings.max_seconds != new_settings.max_seconds
+                                    || settings.input_device != new_settings.input_device
+                                {
                                     warm = None;
                                 }
                                 settings = new_settings;
@@ -139,8 +171,11 @@ fn worker_main(
                 }
             }
             Ok(WorkerCommand::ReloadSettings(new_settings)) => {
+                let new_settings = *new_settings;
                 let needs_reload = engine_affecting_changed(&settings, &new_settings);
-                if settings.max_seconds != new_settings.max_seconds {
+                if settings.max_seconds != new_settings.max_seconds
+                    || settings.input_device != new_settings.input_device
+                {
                     warm = None;
                 }
                 settings = new_settings;
@@ -294,7 +329,9 @@ fn load_engine(settings: &Settings, models_dir: &Path) -> Result<SttEngine, Stri
     {
         let vad_path = models_dir.join(vad_spec.file_name);
         if vad_path.is_file() {
-            config.vad = Some(VadConfig::new(vad_path));
+            let mut vad = VadConfig::new(vad_path);
+            vad.threshold = settings.vad_threshold;
+            config.vad = Some(vad);
         }
     }
     SttEngine::new(config).map_err(|e| e.to_string())
@@ -362,7 +399,7 @@ fn record_session(
                     break;
                 }
                 Ok(WorkerCommand::ReloadSettings(new_settings)) => {
-                    *settings = new_settings;
+                    *settings = *new_settings;
                 }
                 Ok(WorkerCommand::StartRecording) | Ok(WorkerCommand::UndoLast) => {}
                 Err(_) => return SessionEnd::Exit,
@@ -446,10 +483,13 @@ fn record_session(
                 break;
             }
             Ok(WorkerCommand::ReloadSettings(new_settings)) => {
+                let new_settings = *new_settings;
                 if engine_affecting_changed(settings, &new_settings) {
                     reload_after = true;
                 }
-                if settings.max_seconds != new_settings.max_seconds {
+                if settings.max_seconds != new_settings.max_seconds
+                    || settings.input_device != new_settings.input_device
+                {
                     warm_invalid = true;
                 }
                 *settings = new_settings;
@@ -485,7 +525,7 @@ fn open_fresh_mic(
     engine: &Option<SttEngine>,
 ) -> Option<Recorder> {
     crate::debug::log("record_session (mic) start");
-    match Recorder::start(None, settings.max_seconds as f32) {
+    match open_recorder(settings, false) {
         Ok(r) => Some(r),
         Err(e) => {
             crate::debug::log(&format!("recorder error: {e}"));
@@ -578,19 +618,23 @@ fn transcribe_and_inject(
         return;
     }
 
-    let roman = converter.convert(&transcript.text);
-    let sanitized = sanitize::sanitize(&roman);
-    // Apply the user's word bank (wrong -> correct) to the final Roman text, then sanitise
-    // again so replacements cannot introduce control characters or extra whitespace.
-    let final_text = sanitize::sanitize(&wordbank::apply_word_bank(&sanitized, &settings.word_bank));
-    crate::debug::log_text(&format!("roman: {roman}"));
+    let converted = match settings.output_mode.as_str() {
+        "devanagari" => converter.convert_with_mode(&transcript.text, OutputMode::Devanagari),
+        _ => converter.convert(&transcript.text),
+    };
+    let sanitized = sanitize::sanitize(&converted);
+    // Apply the user's word bank (wrong -> correct), then the output formatting options
+    // (punctuation / sentence capitalisation) and a final sanitise.
+    let wordbanked = wordbank::apply_word_bank(&sanitized, &settings.word_bank);
+    let final_text = format::finalize_text(&wordbanked, settings.capitalize, settings.punctuation);
+    crate::debug::log_text(&format!("converted: {converted}"));
     crate::debug::log_text(&format!("final: {final_text}"));
     let _ = app.emit_to(
         "settings",
         "dictation-result",
         DictationResult {
             raw: transcript.text.clone(),
-            roman: roman.clone(),
+            converted: converted.clone(),
             final_text: final_text.clone(),
         },
     );
@@ -617,6 +661,7 @@ fn transcribe_and_inject(
         &final_text,
         &settings.injection_mode,
         &settings.blocklist,
+        &settings.app_overrides,
         settings.paste_delay_ms as u64,
     ) {
         Ok(()) => {

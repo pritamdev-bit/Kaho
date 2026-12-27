@@ -112,7 +112,7 @@ body.settings::-webkit-scrollbar-thumb:hover {
 body.settings main {
   max-width: 1360px;
   margin: 0 auto;
-  padding: 22px 32px 24px;
+  padding: 22px 32px 8px;
 }
 
 body.settings header {
@@ -245,7 +245,7 @@ body.settings .status::before {
 
 body.settings section {
   position: relative;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   padding: 15px 16px;
   border-radius: 14px;
   border: 1px solid var(--silver-18);
@@ -572,8 +572,42 @@ body.settings .field-row {
   margin-bottom: 10px;
 }
 
-body.settings .field-row label {
+body.settings .field-row.two {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+body.settings .field-row label,
+body.settings .field-row .field {
   margin-bottom: 0;
+}
+
+body.settings .checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 10px;
+}
+
+body.settings .checkbox-row label.row {
+  margin-bottom: 0;
+}
+
+body.settings .inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+body.settings .inline-actions .hint {
+  margin: 0;
+}
+
+body.settings #app-overrides {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 body.settings .field-head {

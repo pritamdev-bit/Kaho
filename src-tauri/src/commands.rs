@@ -3,7 +3,7 @@
 //! them, and this is defence in depth.
 
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
-use tauri_plugin_global_shortcut::GlobalShortcutExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use hinglish_core::models;
 
@@ -53,43 +53,87 @@ pub fn save_settings(
     let settings = settings.validate();
     let new_binding = crate::hotkey::parse_hotkey(&settings.hotkey)
         .map_err(|e| format!("invalid hotkey: {e}"))?;
+    let new_undo: Shortcut = settings
+        .undo_hotkey
+        .parse()
+        .map_err(|e| format!("invalid undo hotkey: {e}"))?;
+    let new_cancel: Shortcut = settings
+        .cancel_hotkey
+        .parse()
+        .map_err(|e| format!("invalid cancel hotkey: {e}"))?;
 
-    // Re-register the PTT binding if it changed. Combos live in the global-shortcut plugin;
-    // single keys are watched by the polling thread. Restore the old combo on failure.
-    let old_binding = state
+    if new_undo == new_cancel {
+        return Err("Undo and cancel shortcuts must be different".to_string());
+    }
+    if let PttKey::Combo(ptt) = new_binding
+        && (ptt == new_undo || ptt == new_cancel)
+    {
+        return Err("Push-to-talk, undo and cancel shortcuts must be different".to_string());
+    }
+
+    let old_binding = *state
         .ptt_binding
         .lock()
-        .map(|b| *b)
         .map_err(|_| "state unavailable".to_string())?;
-    if old_binding != new_binding {
-        let gs = app.global_shortcut();
-        match (old_binding, new_binding) {
-            (PttKey::Combo(old), PttKey::Combo(new)) => {
-                let _ = gs.unregister(old);
-                if let Err(e) = gs.register(new) {
-                    let _ = gs.register(old);
-                    return Err(format!(
-                        "could not register hotkey `{}`: {e}",
-                        settings.hotkey
-                    ));
-                }
-            }
-            (PttKey::Combo(old), PttKey::Single(_)) => {
-                let _ = gs.unregister(old);
-            }
-            (PttKey::Single(_), PttKey::Combo(new)) => {
-                if let Err(e) = gs.register(new) {
-                    return Err(format!(
-                        "could not register hotkey `{}`: {e}",
-                        settings.hotkey
-                    ));
-                }
-            }
-            (PttKey::Single(_), PttKey::Single(_)) => {}
+    let old_undo = *state
+        .undo_shortcut
+        .lock()
+        .map_err(|_| "state unavailable".to_string())?;
+    let old_cancel = *state
+        .cancel_shortcut
+        .lock()
+        .map_err(|_| "state unavailable".to_string())?;
+
+    let mut old_combos = vec![old_undo, old_cancel];
+    if let PttKey::Combo(c) = old_binding {
+        old_combos.push(c);
+    }
+    let mut new_combos = vec![new_undo, new_cancel];
+    if let PttKey::Combo(c) = new_binding {
+        new_combos.push(c);
+    }
+
+    // Re-register the global shortcuts as one transaction: unregister combos that are no longer
+    // used, register new ones, and roll everything back if a registration fails.
+    let gs = app.global_shortcut();
+    for old in &old_combos {
+        if !new_combos.contains(old) {
+            let _ = gs.unregister(*old);
         }
-        if let Ok(mut slot) = state.ptt_binding.lock() {
-            *slot = new_binding;
+    }
+    let mut registered: Vec<Shortcut> = Vec::new();
+    for new in &new_combos {
+        if !old_combos.contains(new) {
+            if let Err(e) = gs.register(*new) {
+                for r in &registered {
+                    let _ = gs.unregister(*r);
+                }
+                for old in &old_combos {
+                    if !new_combos.contains(old) {
+                        let _ = gs.register(*old);
+                    }
+                }
+                let label = if *new == new_undo {
+                    &settings.undo_hotkey
+                } else if *new == new_cancel {
+                    &settings.cancel_hotkey
+                } else {
+                    &settings.hotkey
+                };
+                return Err(format!("could not register hotkey `{label}`: {e}"));
+            }
+            registered.push(*new);
         }
+    }
+
+    if let Ok(mut slot) = state.ptt_binding.lock() {
+        *slot = new_binding;
+    }
+    if let Ok(mut slot) = state.undo_shortcut.lock() {
+        *slot = new_undo;
+    }
+    if let Ok(mut slot) = state.cancel_shortcut.lock() {
+        *slot = new_cancel;
     }
 
     settings_io::save_settings(&state.settings_path, &settings)
@@ -100,7 +144,7 @@ pub fn save_settings(
     if let Ok(tx_guard) = state.worker_tx.lock()
         && let Some(tx) = tx_guard.as_ref()
     {
-        let _ = tx.try_send(WorkerCommand::ReloadSettings(settings.clone()));
+        let _ = tx.try_send(WorkerCommand::ReloadSettings(Box::new(settings.clone())));
     }
     Ok(settings)
 }
@@ -182,6 +226,21 @@ pub fn delete_model(
     if path.is_file() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_input_devices(
+    window: WebviewWindow,
+) -> Result<Vec<hinglish_core::audio::CaptureDeviceInfo>, String> {
+    ensure_settings_window(&window)?;
+    hinglish_core::audio::list_input_devices().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn clear_history(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    ensure_settings_window(&window)?;
+    crate::clear_history(&app);
     Ok(())
 }
 

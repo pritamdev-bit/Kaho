@@ -10,7 +10,9 @@
 param(
     [string]$Wav = "crates\bench\recordings\my_test.wav",
     [string]$Expected = "kal morning das baje meeting hai.",
-    [int]$StartupWaitSeconds = 14
+    [int]$StartupWaitSeconds = 14,
+    [string]$UndoChord = "Ctrl+Alt+Z",
+    [string]$SettingsJson = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -54,13 +56,13 @@ public static class UndoInput {
         Thread.Sleep(250);
         return GetForegroundWindow() == hwnd;
     }
-    public static void UndoChord() {
-        Down(VK_CONTROL); Thread.Sleep(40);
-        Down(VK_MENU); Thread.Sleep(40);
-        Down(VK_Z); Thread.Sleep(60);
-        Up(VK_Z); Thread.Sleep(40);
-        Up(VK_MENU); Thread.Sleep(40);
-        Up(VK_CONTROL);
+    public static void Chord(byte mod1, byte mod2, byte key) {
+        Down(mod1); Thread.Sleep(40);
+        Down(mod2); Thread.Sleep(40);
+        Down(key); Thread.Sleep(60);
+        Up(key); Thread.Sleep(40);
+        Up(mod2); Thread.Sleep(40);
+        Up(mod1);
     }
 }
 "@
@@ -114,6 +116,26 @@ function Dictate([IntPtr]$hwnd) {
     Start-Sleep -Seconds 4
 }
 
+function Get-Vk([string]$name) {
+    switch ($name) {
+        "Ctrl" { 0x11 }
+        "Alt" { 0x12 }
+        "Shift" { 0x10 }
+        "Z" { 0x5A }
+        "U" { 0x55 }
+        "X" { 0x58 }
+        "C" { 0x43 }
+        "Esc" { 0x1B }
+        default { throw "Unknown key in -UndoChord: $name" }
+    }
+}
+
+function Invoke-UndoChord {
+    $parts = $UndoChord -split '\+'
+    if ($parts.Length -ne 3) { throw "-UndoChord must be Mod+Mod+Key, e.g. Ctrl+Alt+Z" }
+    [UndoInput]::Chord((Get-Vk $parts[0]), (Get-Vk $parts[1]), (Get-Vk $parts[2]))
+}
+
 try {
     $a = Start-Target $outA
     $targetA = $a.Proc
@@ -127,6 +149,9 @@ try {
     $env:HINGLISH_TEST_TARGET_EXE = "pwsh.exe"
     $testSettings = Join-Path $env:TEMP "hinglish-e2e-settings.json"
     Remove-Item $testSettings -ErrorAction SilentlyContinue
+    if ($SettingsJson) {
+        Set-Content -Path $testSettings -Value $SettingsJson -Encoding utf8
+    }
     $env:HINGLISH_TEST_SETTINGS = $testSettings
     $app = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
     Start-Sleep -Seconds $StartupWaitSeconds
@@ -142,7 +167,7 @@ try {
 
     # 2. Undo in A.
     Focus-Target $a.Hwnd
-    [UndoInput]::UndoChord()
+    Invoke-UndoChord
     Start-Sleep -Milliseconds 1500
     $afterUndo = Read-Target $outA
     if ($afterUndo -ne "") {
@@ -159,7 +184,7 @@ try {
         exit 1
     }
     Focus-Target $b.Hwnd
-    [UndoInput]::UndoChord()
+    Invoke-UndoChord
     Start-Sleep -Milliseconds 1500
     $stillThere = Read-Target $outA
     $bText = Read-Target $outB

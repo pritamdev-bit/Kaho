@@ -194,18 +194,30 @@ fn cleanup(s: &str, capitalize: bool) -> String {
     }
 }
 
-fn capitalize_sentences(s: &str) -> String {
+/// Capitalise the first letter of each sentence. Leading quotes/brackets are skipped, and a
+/// sentence that starts with a digit (e.g. `2-3 years`) is left alone.
+pub fn capitalize_sentences(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut start_of_sentence = true;
     for c in s.chars() {
-        if start_of_sentence && c.is_alphabetic() {
-            out.extend(c.to_uppercase());
-            start_of_sentence = false;
-        } else {
-            out.push(c);
-            if matches!(c, '.' | '!' | '?') {
-                start_of_sentence = true;
+        if start_of_sentence {
+            if c.is_whitespace() || matches!(c, '"' | '\'' | '(' | '[' | '“' | '‘') {
+                out.push(c);
+                continue;
             }
+            if c.is_alphabetic() {
+                out.extend(c.to_uppercase());
+                start_of_sentence = false;
+                continue;
+            }
+            // Digit or other punctuation at the start: do not capitalise the next letter.
+            start_of_sentence = false;
+            out.push(c);
+            continue;
+        }
+        out.push(c);
+        if matches!(c, '.' | '!' | '?') {
+            start_of_sentence = true;
         }
     }
     out

@@ -21,11 +21,12 @@ uses for your dictation.
   and the `hinglish-bench pipeline` command (record → VAD → STT → convert → sanitise → print).
 - **Phase 3/4/5 — working desktop app.** Kaho metallic UI + TR icon, settings window,
   non-focusable click-through pill with metallic wave, tray (Settings / Quit), single-instance,
-  single-key push-to-talk (`Right Ctrl` default) + combo fallback, cancel (`Ctrl+Alt+Esc`) and
-  undo (`Ctrl+Alt+Z`) shortcuts, AppManifest ACL + per-window capabilities, strict CSP, worker
-  thread, direct typing via enigo with blocklist / UIPI pre-check / modifier wait, Notepad
-  `WM_CHAR` path, hardened clipboard fallback, model manager, word bank, warm microphone,
-  settings persistence, scratchpad.
+  single-key push-to-talk (`Right Ctrl` default) + combo fallback, rebindable undo/cancel
+  shortcuts, AppManifest ACL + per-window capabilities, strict CSP, worker thread, direct
+  typing via enigo with blocklist / UIPI pre-check / modifier wait, per-app injection overrides,
+  Notepad `WM_CHAR` path, hardened clipboard fallback, model manager, word bank, microphone
+  picker, VAD threshold, output options (Roman/Devanagari, capitalisation, punctuation), warm
+  microphone, settings persistence, scratchpad.
 - **Phase 6 — hardening/packaging: in progress.** Installer/signing, leak protocol, quit-path
   cleanup, `cargo audit`, held-out accuracy set and cross-platform smoke tests remain.
 
@@ -53,9 +54,18 @@ uses for your dictation.
   size, licence, short SHA-256, hardware recommendation, installed/active badge, and
   Download / Re-download / Delete with live progress. The active model cannot be deleted until
   you switch to another model and save. Every download is SHA-256 verified before use.
-- **Undo last dictation** — **Ctrl+Alt+Z** sends Backspaces to remove the last injected text,
-  only if the same window is still foreground and the dictation is less than 60 s old. History
-  is cleared on focus change and on quit.
+- **Undo last dictation** — **Ctrl+Alt+Z** (rebindable) sends Backspaces to remove the last
+  injected text, only if the same window is still foreground and the dictation is less than
+  60 s old. History is cleared on focus change and on quit. **Clear Last Dictation** in
+  Settings clears the in-memory undo buffer immediately.
+- **Output options** — Output: Roman Hinglish (default) or Devanagari (keeps the model's raw
+  script; use `large-v3-turbo-q8_0` for Devanagari). Capitalize and Punctuation toggles apply
+  to the final text.
+- **Microphone picker & VAD threshold** — choose an input device (falls back to the system
+  default if the selected device is missing) and tune the Silero VAD speech threshold
+  (0.1–0.9, default 0.5).
+- **Per-app injection overrides** — one per line in Settings, e.g. `winword.exe = paste`;
+  matching is case-insensitive on the foreground executable and overrides the global mode.
 - **Clipboard paste fallback** — Injection → Mode → Clipboard paste uses raw Win32 clipboard
   calls: sets `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`
   and `CanUploadToCloudClipboard=0`, restores the previous text only if the clipboard sequence
@@ -122,14 +132,21 @@ npm run build           # builds dist/ (settings + pill pages)
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Push-to-talk key | `RightCtrl` | Right Ctrl / Right Alt / F8 / F9 / Ctrl+Alt+Space |
+| Undo shortcut | `Ctrl+Alt+Z` | Ctrl+Alt+Z / Ctrl+Shift+Z / Ctrl+Alt+U |
+| Cancel shortcut | `Ctrl+Alt+Esc` | Ctrl+Alt+Esc / Ctrl+Alt+X / Ctrl+Alt+C |
 | Model | `apex-hinglish-q8_0` | Manage Models for download/delete |
 | Language | `hi` | `hi`, `auto`, `en` |
+| Output | `roman` | `roman` or `devanagari` (raw model script) |
 | Max recording length | `60` s | 5–120 s |
+| Microphone | System default | Falls back to default if the device is missing |
+| VAD threshold | `0.5` | 0.1–0.9; higher = stricter |
 | Voice activity detection | on | Rejects silence |
+| Capitalize / Punctuation | on / on | Applied to the final text |
 | Injection mode | `type` | `type` or `paste` |
 | Paste delay | `250` ms | 50–2000 ms; wait before restoring clipboard |
+| Per-app overrides | empty | `app.exe = paste` or `app.exe = type`, one per line |
 | Blocked apps | keepass, 1password, bitwarden | Case-insensitive substring match |
-| History on disk | off | Opt-in; memory-only otherwise |
+| Last dictation | memory-only | Undo buffer; cleared on focus change/hide/quit |
 | Word bank | empty | `wrong = correct` pairs, up to 500 entries |
 
 ### Word bank example
@@ -156,7 +173,7 @@ hindi = Hindi
 ## Automated tests
 
 ```powershell
-# Unit/integration tests: core (62), bench (8), src-tauri (7)
+# Unit/integration tests: core (65), bench (8), src-tauri (9)
 cargo test --release --workspace
 
 # Full GUI path without speaking: launches a WinForms text box, starts the app with
@@ -174,6 +191,11 @@ cargo test --release --workspace
 
 # Undo last dictation (same-window undo + refusal in a different window).
 .\scripts\e2e-undo.ps1
+
+# Rebound undo chord + custom settings via a throwaway settings JSON.
+.\scripts\e2e-undo.ps1 -UndoChord "Ctrl+Shift+Z" -SettingsJson '{"undo_hotkey":"Ctrl+Shift+Z"}'
+.\scripts\e2e-test.ps1 -SettingsJson '{"punctuation":false}' -Expected "Kal morning das baje meeting hai"
+.\scripts\e2e-test.ps1 -SettingsJson '{"app_overrides":[{"exe":"pwsh.exe","mode":"paste"}]}'
 
 # Silence must type nothing (VAD gate).
 .\scripts\e2e-test.ps1 -Wav crates\bench\recordings\silence_01.wav -ExpectEmpty
@@ -243,11 +265,11 @@ cargo build --release -p hinglish-bench
 
 Per `plan.md`:
 
-- **Phase 4:** per-app injection overrides (`type` / `paste` per app).
-- **Phase 5:** microphone picker, output options (Roman/Devanagari, capitalisation, punctuation),
-  clear-history UI, silence threshold, rebind undo/cancel chords, optional toggle mode for PTT.
+- **Phase 5:** optional toggle mode for PTT (press once to start, again to stop).
 - **Phase 6:** Windows installer + code signing and fresh-machine test, 100-dictation leak
-  protocol, full quit-path cleanup, cancel-chord lifecycle, `cargo audit` / `cargo deny`,
-  held-out accuracy set, Linux X11 / macOS smoke tests.
+  protocol, full quit-path cleanup, cancel-chord lifecycle (register only while
+  recording/transcribing), `cargo audit` / `cargo deny`, held-out accuracy set, Linux X11 /
+  macOS smoke tests.
 - **Optional later:** local LLM spelling/punctuation, streaming partial transcription, voice
-  commands ("new line", "delete that"), Wayland support, opt-in per-user adaptation.
+  commands ("new line", "delete that"), Wayland support, opt-in per-user adaptation, opt-in
+  on-disk history.

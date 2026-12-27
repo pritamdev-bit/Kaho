@@ -15,17 +15,9 @@ use std::sync::mpsc::sync_channel;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::state::{AppState, StatusInfo, WorkerCommand};
-
-fn cancel_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Escape)
-}
-
-fn undo_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyZ)
-}
 
 /// Clear the last-dictation buffer (zeroizes the stored text) on quit paths.
 pub(crate) fn clear_history(app: &tauri::AppHandle) {
@@ -139,6 +131,8 @@ pub fn run() {
                         return;
                     };
                     let ptt = state.ptt_binding.lock().ok().map(|b| *b);
+                    let undo = state.undo_shortcut.lock().ok().map(|s| *s);
+                    let cancel = state.cancel_shortcut.lock().ok().map(|s| *s);
                     if let Some(hotkey::PttKey::Combo(ptt)) = ptt
                         && &ptt == shortcut
                     {
@@ -150,11 +144,11 @@ pub fn run() {
                                 let _ = tx.try_send(WorkerCommand::StopAndTranscribe);
                             }
                         }
-                    } else if shortcut == &cancel_shortcut()
+                    } else if cancel.as_ref() == Some(shortcut)
                         && event.state == ShortcutState::Pressed
                     {
                         let _ = tx.try_send(WorkerCommand::Cancel);
-                    } else if shortcut == &undo_shortcut()
+                    } else if undo.as_ref() == Some(shortcut)
                         && event.state == ShortcutState::Pressed
                     {
                         let _ = tx.try_send(WorkerCommand::UndoLast);
@@ -169,6 +163,8 @@ pub fn run() {
             commands::list_models,
             commands::download_model,
             commands::delete_model,
+            commands::list_input_devices,
+            commands::clear_history,
             commands::quit_app,
         ])
         .setup(|app| {
@@ -213,6 +209,16 @@ pub fn run() {
             let ptt_binding = hotkey::parse_hotkey(&settings.hotkey).unwrap_or_else(|_| {
                 hotkey::parse_hotkey(state::DEFAULT_HOTKEY).expect("default hotkey must parse")
             });
+            let undo: Shortcut = settings.undo_hotkey.parse().unwrap_or_else(|_| {
+                state::DEFAULT_UNDO_HOTKEY
+                    .parse()
+                    .expect("default undo hotkey must parse")
+            });
+            let cancel: Shortcut = settings.cancel_hotkey.parse().unwrap_or_else(|_| {
+                state::DEFAULT_CANCEL_HOTKEY
+                    .parse()
+                    .expect("default cancel hotkey must parse")
+            });
             let (tx, rx) = sync_channel::<WorkerCommand>(8);
 
             let status = StatusInfo {
@@ -230,6 +236,8 @@ pub fn run() {
                 status: Mutex::new(status),
                 worker_tx: Mutex::new(Some(tx)),
                 ptt_binding: Mutex::new(ptt_binding),
+                undo_shortcut: Mutex::new(undo),
+                cancel_shortcut: Mutex::new(cancel),
                 history: Mutex::new(hinglish_core::history::History::new()),
                 pill_generation: AtomicU64::new(0),
                 models_dir: models_dir.clone(),
@@ -264,19 +272,25 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Register global shortcuts: PTT combo (if the binding is a combo) + cancel chord.
-            // Single-key bindings are watched by the polling thread instead.
+            // Register global shortcuts: PTT combo (if the binding is a combo) + undo/cancel
+            // chords. Single-key PTT bindings are watched by the polling thread instead.
             let gs = app.global_shortcut();
             if let hotkey::PttKey::Combo(shortcut) = ptt_binding
                 && let Err(e) = gs.register(shortcut)
             {
                 eprintln!("failed to register PTT shortcut `{}`: {e}", settings.hotkey);
             }
-            if let Err(e) = gs.register(cancel_shortcut()) {
-                eprintln!("failed to register cancel shortcut: {e}");
+            if let Err(e) = gs.register(cancel) {
+                eprintln!(
+                    "failed to register cancel shortcut `{}`: {e}",
+                    settings.cancel_hotkey
+                );
             }
-            if let Err(e) = gs.register(undo_shortcut()) {
-                eprintln!("failed to register undo shortcut: {e}");
+            if let Err(e) = gs.register(undo) {
+                eprintln!(
+                    "failed to register undo shortcut `{}`: {e}",
+                    settings.undo_hotkey
+                );
             }
 
             // Pill: click-through, fully transparent webview background (otherwise Windows
