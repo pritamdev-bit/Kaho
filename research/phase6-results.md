@@ -1,0 +1,304 @@
+# Phase 6 hardening, packaging and verification results
+
+Date: 2026-12-27
+Machine: Windows 11 (x64), Rust 1.99.1, Node 24.21.0, npm 11.7.0, cargo-audit 0.23.0
+(advisory DB 1695 advisories), RTX 2050 (4 GB VRAM), Vulkan backend, whisper.cpp 1.8.3.
+Build: `--features vulkan,custom-protocol`, `CARGO_TARGET_DIR=D:\t`.
+
+This document records the Phase 6 work: optional PTT toggle mode, cancel-chord lifecycle,
+quit-path cleanup, installer build and signing status, `cargo audit` findings, the
+100-dictation leak protocol, fresh performance numbers, cross-platform guard review, and the
+remaining gaps (held-out accuracy set, Linux/macOS smoke tests, clean-VM install).
+
+## 1. PTT toggle mode
+
+- New setting `ptt_mode`: `"hold"` (default; push-to-talk) or `"toggle"` (press once to start,
+  press again to stop). Validated in `Settings::validate` (anything else resets to `hold`),
+  exposed in Settings → Activation.
+- `AppState.ptt_toggle` mirrors the setting; `toggle_active` tracks a toggle session. Both the
+  polled single-key path (`RightCtrl`, etc.) and the combo path (`Ctrl+Alt+Space`) go through
+  `ptt_pressed` / `ptt_released`; releases are ignored in toggle mode.
+- `worker.rs` resets `toggle_active` and `cancel_requested` when a session finishes, errors,
+  or is cancelled, so a press that arrives while the worker is transcribing/injecting is
+  dropped instead of starting a stale session (matching the plan's "ignore while busy").
+- Changing `ptt_mode` takes effect on **Save** without restarting the app.
+
+Evidence (release exe):
+
+- `.\scripts\e2e-test.ps1 -Toggle -Expected "Kal morning das baje meeting hai."` → PASS.
+  Log: `ptt single key 0x00a3 Pressed` → `ptt toggle start` → `record_session (test wav)
+  start` → `Released` (ignored) → `Pressed` → `ptt toggle stop` → `transcribed` → `inject ok`.
+- Hold mode (default) unchanged: `.\scripts\e2e-test.ps1` → PASS.
+
+## 2. Cancel-chord lifecycle
+
+- The cancel chord (default `Ctrl+Alt+Esc`, rebindable) is **no longer registered at startup**.
+  `CancelGuard::activate` registers it at the start of `record_session`; `Drop` calls
+  `deactivate_cancel`, which unregisters it and clears `active_cancel`.
+- It stays registered while recording **and** while the blocking Whisper transcription runs.
+  The shortcut handler only sets `cancel_requested` and sends `WorkerCommand::Cancel`;
+  `transcribe_and_inject` checks the flag immediately after `engine.transcribe` returns and
+  again right before injection, and the worker loop also polls it on its 50 ms tick.
+- Before actual injection, `deactivate_cancel` runs (chord released before any typing), and
+  a cancel that raced with deactivation is still honoured.
+- `save_settings` treats the cancel chord as registered only when `active_cancel` is `Some`;
+  its transactional re-registration unregisters the old chord, registers the new one (if a
+  session is active), and rolls back on failure. Changing the cancel chord during a session
+  updates `active_cancel` so the guard later unregisters the new chord.
+- Quit claims `active_cancel` (logging the unregistration exactly once) before
+  `unregister_all`, so the registration/unregistration counts stay balanced across quit races.
+
+Evidence:
+
+- `.\scripts\e2e-test.ps1 -Cancel` → PASS. Actual target text empty. Log:
+  `cancel chord … registered` → `shortcut … Escape Pressed` → `recording cancelled (test wav)`
+  → `cancel chord … unregistered`; counts registered=1, unregistered=1.
+- Normal dictation logs show the chord is registered at the start of `record_session` and
+  unregistered before `injecting:`; while idle the chord is not registered (so
+  `Ctrl+Alt+Esc` remains available to other apps). The guard lives in `record_session` around
+  the `transcribe_and_inject` call, so it stays active during blocking transcription and is
+  released by `deactivate_cancel` immediately before injection (or by `Drop` on any path).
+- 100-round leak protocol balance check: registered == unregistered (see §6).
+
+## 3. Quit-path cleanup
+
+- `AppState.exit_requested` is an `Exiting` guard: shortcut handling, PTT presses/releases,
+  worker start, undo, transcription/injection, and model loading all check it; nothing new
+  starts and nothing is injected after quit begins.
+- `quit(app)` (shared by tray **Quit** and the `quit_app` IPC command) runs once:
+  1. sets `exit_requested` atomically;
+  2. clears/zeroizes the undo history;
+  3. sends `WorkerCommand::Shutdown` and drops the worker channel sender;
+  4. spawns a short-lived cleanup thread (`quit-cleanup`) — needed because tray handlers run
+     on the main thread, while `tauri-plugin-global-shortcut` dispatches to the main thread and
+     blocks on a channel;
+  5. cleanup claims/logs any active cancel chord, calls `unregister_all()` for every global
+     shortcut, hides the pill, and waits (bounded to 5 s) for the worker thread
+     (`JoinHandle` stored in `AppState.worker_handle`) to exit;
+  6. the worker breaks out of its loop, drops the warm capture stream, drops the engine
+     (state then context), clears history, and logs `worker stopped`;
+  7. history is cleared once more, then `app.exit(0)`.
+- If a transcription is still running after 5 s, the cleanup logs `worker still busy; exiting`
+  and exits anyway; process teardown releases remaining memory.
+- Worker command handling now covers `Shutdown` in idle, recording (real mic and test WAV)
+  and test-WAV loop paths; `SessionEnd::Exit` drops the active `Recorder` before the engine.
+
+Evidence:
+
+- `.\scripts\e2e-quit.ps1` → PASS (see §9 for log excerpt): starts recording, invokes
+  `quit_app` via CDP while the worker is recording, waits for process exit, and asserts
+  `quit: requested`, `cancel chord … unregistered`, `worker stopped`, `quit: worker stopped`,
+  `quit: exiting`.
+
+## 4. Installer and signing
+
+- Added `scripts/build-installer.ps1`: runs the Tauri CLI bundler (`tauri build --features
+  vulkan,custom-protocol`) inside the same MSVC/Ninja/libclang/Vulkan environment as
+  `build-app.ps1`, then copies bundles from `D:\t\release\bundle` to
+  `target\release\bundle` and refreshes `target\release\hinglish-voice-agent.exe`.
+- Bundles built (unsigned), 2026-12-27 19:09 local, Tauri CLI from `node_modules`:
+  - NSIS installer: `target\release\bundle\nsis\Kaho_0.1.0_x64-setup.exe` — 8,918,060 bytes
+    (8.5 MiB), SHA-256 `9e52d8e83911d04ceba1bdbac10f32aafe5c9c5372a60866b7e2952509b82614`.
+  - MSI installer: `target\release\bundle\msi\Kaho_0.1.0_x64_en-US.msi` — 39,366,656 bytes
+    (37.5 MiB), SHA-256 `676c0255896b9d2461d4751da96e3c8bc2649780b922553f4f3eb4d4d3efc77b`.
+  - App exe refreshed alongside bundles: `target\release\hinglish-voice-agent.exe` (same file
+    as `D:\t\release\hinglish-voice-agent.exe`, 19:09 local); all E2E runs in §9 used this exe.
+  - Wizard/branding icons come from `src-tauri/icons` (TR icon); the installer name uses the
+    product name `Kaho`.
+- **Code signing: NOT signed.** No Authenticode certificate/thumbprint or timestamp service
+  credentials exist on this machine. Windows SmartScreen will warn on first run; this is the
+  documented status allowed by plan §13. To sign later, configure
+  `bundle.windows.{ digestAlgorithm: "sha256", certificateThumbprint: "<thumbprint>",
+  timestampUrl: "http://timestamp.digicert.com" }` in `src-tauri/tauri.conf.json` (or use a
+  Tauri signing command) with a real code-signing certificate, rebuild, and verify with
+  `Get-AuthenticodeSignature`.
+- `src-tauri/Info.plist` contains `NSMicrophoneUsageDescription` (Kaho microphone explanation)
+  and `LSUIElement` (true; tray-only agent, no Dock icon). It is merged into macOS bundles by
+  Tauri; no macOS build/sign/notarisation was possible on this Windows machine.
+- Fresh-machine install test was not performed (no clean Windows VM available); the installer
+  was built and inspected only. Model download flow is covered by the CLI/unit tests and the
+  app's Model Manager from earlier phases.
+
+## 5. `cargo audit` (2026-12-27)
+
+`cargo audit` (cargo-audit 0.23.0, 1695 advisories, 529 dependencies scanned in `Cargo.lock`)
+reports **1 vulnerability and 3 unmaintained warnings**, all in the Linux-only D-Bus stack
+pulled in by `tauri-plugin-single-instance` 2.5.5:
+
+| Crate | Version | Advisory | Severity | Status |
+| --- | --- | --- | --- | --- |
+| `zbus` | 5.19.0 | RUSTSEC-2026-0724 — message with an unknown header field can cut a program off from D-Bus (2026-12-26) | 5.5 medium | Fixed in ≥ 6.9.0; plugin requires `zbus ^5.9` (Linux target only) |
+| `zbus_names` | 4.3.5 | RUSTSEC-2026-0371 — unmaintained (2026-10-16) | warning | No fixed upgrade |
+| `zvariant` | 5.15.1 | RUSTSEC-2026-0370 — unmaintained (2026-10-16) | warning | No fixed upgrade |
+| `zvariant_derive` | 5.15.1 | RUSTSEC-2026-0372 — unmaintained (2026-10-16) | warning | No fixed upgrade |
+
+Why these are documented rather than patched:
+
+- `cargo tree --target all -i zbus@5.19.0` shows the only path is
+  `tauri-plugin-single-instance 2.5.5 → zbus` and the plugin declares `zbus = "5.9"` only under
+  `[target.'cfg(target_os = "linux")'.dependencies]`. On Windows the plugin uses `windows-sys`;
+  none of these crates are compiled into the Windows binary.
+- `tauri-plugin-single-instance` 2.5.5 is the latest published version; upgrading `zbus` to
+  6.9 would require an upstream plugin release (semver-incompatible requirement) or a
+  local fork/patch. No fixed upgrade exists for the three unmaintained crates.
+- Risk on Linux builds: the advisory affects D-Bus message header handling in the
+  single-instance D-Bus path; local single-user desktop use is limited exposure. Mitigation:
+  upgrade `tauri-plugin-single-instance` as soon as it moves to `zbus ≥ 6.9` (or patch/fork it)
+  before shipping Linux builds; track with `cargo audit` in CI.
+- `whisper.cpp` 1.8.3 is vendored via `whisper-rs-sys` 0.15.0; the known 2025–2026
+  whisper.cpp CVEs are tracked in `plan.md` §10. The app loads only SHA-256-pinned official
+  model files (hash verified at download and again before load); no user-supplied model files
+  are parsed in-process.
+
+## 6. Leak protocol (100 dictations)
+
+Harness: `scripts/leak-test.ps1 -CsvOut "$env:TEMP\opencode\hinglish-leak.csv"` (run via the
+test-WAV hook, Apex model, throwaway settings, isolated debug log; no microphone or real user
+settings touched). Protocol per plan §12.4:
+
+- 1 warm-up dictation (not counted) + **100 measured rounds**: 88 normal dictations, 10 cancel
+  rounds (Ctrl+Alt+Esc during recording), 2 max-length rounds (`max_seconds=5` so the PTT hold
+  hits the cap and stops without a release). Cancel and max-length rounds are spread evenly
+  through the run.
+- Samples every 10 rounds: Working Set, Private bytes, Handles, Threads (from the process
+  object) and GPU (no per-process number via this driver; idle GPU use measured separately in
+  §7). Process was not restarted for the whole run; total wall time 152 s.
+- Checks at the end: warm-up text contains "Kal morning das baje meeting hai", every
+  non-cancelled round logs `inject ok`, no injection/transcription errors, and cancel-chord
+  register/unregister counts are equal.
+- Harness note: the log reader opens the debug log with `FileShare.ReadWrite | Delete`.
+  An earlier draft used `File.ReadAllText` (which opens without write sharing), which caused
+  the app's next append-open to be skipped and one round to time out; the fix was verified by
+  the clean full rerun below.
+
+| Round | Kind | Working Set (MB) | Private (MB) | Handles | Threads | Elapsed (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| baseline | after model load | 149.8 | 1745.7 | 590 | 35 | 0.0 |
+| 10 | normal | 150.7 | 1746.8 | 591 | 36 | 20.7 |
+| 20 | normal | 150.8 | 1746.7 | 589 | 35 | 34.2 |
+| 30 | normal | 150.9 | 1746.7 | 589 | 35 | 47.8 |
+| 40 | normal | 150.8 | 1746.6 | 585 | 32 | 65.9 |
+| 50 | normal | 150.8 | 1746.6 | 585 | 32 | 79.6 |
+| 60 | normal | 150.9 | 1746.6 | 585 | 32 | 93.1 |
+| 70 | normal | 151.1 | 1746.8 | 585 | 32 | 111.2 |
+| 80 | normal | 151.1 | 1746.8 | 583 | 31 | 124.7 |
+| 90 | cancel | 151.1 | 1746.7 | 579 | 29 | 137.9 |
+| 100 | normal | 151.1 | 1746.8 | 579 | 29 | 152.0 |
+
+Result: **PASS**
+
+- Working Set 149.8 → 151.1 MB (**+1.3 MB** over 100 dictations; plateau at 151.1 MB from
+  round 70 onward); Private bytes 1745.7 → 1746.8 MB (**+1.1 MB**; plateau at 1746.8 MB by
+  round 70). No monotonic growth pattern: the step from baseline occurs at round 10 and then
+  stays within ±0.3 MB.
+- Handles 590 → 579 (−11) and threads 35 → 29 (−6): counts went down as idle worker/WebView
+  threads expired; no handle or thread accumulation.
+- Output accounting: 91 `inject ok` (88 normal + 2 max-length + 1 warm-up), 10 cancelled
+  (each produced no injection and logged `recording cancelled`), 0 inject errors, 0 transcribe
+  errors. Cancel chord: **101 registered / 101 unregistered** (exact balance).
+- "Long session" note: the run keeps the same engine and model loaded for ~2.5 minutes and
+  covers normal holds (~0.4–0.7 s STT each), cancelled captures, and hold-past-cap sessions
+  stopped by `max_seconds`.
+
+## 7. Performance (fresh measurements)
+
+Measured on the final release exe (§4) with throwaway settings and the test-WAV hook, in a
+separate process per case (`%TEMP%\opencode\perf-measure.ps1`):
+
+| Case | Model load (start → `load_and_warm done`) | Idle Working Set | Idle Private | 5 s dictation STT (`transcribed elapsed_ms`) | PTT release → `inject ok` | Peak Working Set | Peak Private |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5.00 s clip (`my_test.wav` + 1.33 s pad) | 3.56 s | 148.1 MB | 1741.1 MB | 415 ms | 470 ms | 149.5 MB | 1743.0 MB |
+| 60.0 s clip (repeated Hinglish phrases) | 3.44 s | 148.3 MB | 1741.3 MB | 10,722 ms | 12,363 ms | 157.3 MB | 1749.9 MB |
+
+- **GPU memory:** `nvidia-smi --query-compute-apps=pid,used_memory` reports `[N/A]` for
+  GeForce/WDDM compute processes on this driver, so per-process VRAM could not be read that
+  way. A separate idle probe on the same exe measured system GPU `memory.used` 1248 MB before
+  launch → 2429 MB after the model finished loading (**+1181 MB**, including WebView2 and the
+  loaded Apex model/context). The `GPU` column in §6 is blank for the same reason.
+- **60 s clip** is ~9.4× the 5 s clip in audio length and 25.8× in STT time (10.7 s for 60 s
+  audio ≈ 0.18 RTF); the extra time is the repeated-phrase 60 s decode, not microphone I/O.
+  Working Set grows ~9 MB for the longer output, Private ~7 MB.
+- **Cold model load** is ~3.4–3.6 s to a warm Vulkan engine on this machine (RTX 2050 4 GB,
+  Apex q8_0).
+- Phase 0a reference numbers (bench harness, 41 self-recorded phrases, Devanagari references;
+  see `research/phase0a-results.md` and `plan.md` §5.3): Apex WER 27.5% / CER 18.2%, p50
+  transcription 414 ms, 941 MB RSS, 0/3 silence hallucinations. The 5 s E2E latency here
+  (415 ms) matches that p50. Note that the bench's 941 MB RSS and the app's 148 MB Working
+  Set / 1741 MB Private bytes are different process surfaces (the app keeps a warm Vulkan
+  context, GPU allocations are committed memory not resident Working Set, and WebView2 adds
+  its own processes); both are reported rather than conflated.
+
+## 8. Cross-platform guards and smoke-test status
+
+- `#[cfg]` guards reviewed in `src-tauri/src/{foreground,injector,hotkey,worker,commands}.rs`
+  and `crates/core/src/audio.rs` (cpal):
+  - `foreground.rs`: Windows implementation (GetForegroundWindow, integrity level,
+    `GetAsyncKeyState` modifier/key polling) is under `#[cfg(windows)]`; non-Windows stubs
+    return `None`/`false`.
+  - `injector.rs`: Notepad `WM_CHAR` path and raw Win32 clipboard (`win_clipboard`) are
+    `#[cfg(windows)]`; paste uses `arboard` on other platforms and `Key::Meta` on macOS vs
+    `Key::Control` elsewhere.
+  - No Windows-only imports leak outside cfg blocks; `cargo clippy --workspace --all-targets
+    --locked -- -D warnings` is clean on Windows for both library and binary targets.
+- **Known cross-platform limitation (documented, not a build failure):** single-key PTT
+  polling relies on `foreground::key_down`, whose non-Windows stub always returns `false`.
+  Combo bindings (e.g. `Ctrl+Alt+Space`) registered through `tauri-plugin-global-shortcut`
+  are the portable path; single modifier keys need a platform key-state implementation on
+  macOS/Linux (or should be hidden/disabled there in a future change). Single-key polling in
+  the Settings UI is otherwise available on all platforms.
+- **Linux X11 / macOS builds and smoke tests were NOT run** (Windows-only machine, no
+  GTK/WebKit or macOS SDK/Xcode). Plan §13's "Linux/macOS guards intact" is verified by code
+  review and cfg structure only; a real cross-platform smoke test remains open.
+
+## 9. E2E regression runs on the final installer build exe
+
+All commands run from the repo root on 2026-12-27 against
+`target\release\hinglish-voice-agent.exe` rebuilt by `scripts\build-installer.ps1`
+(19:09 local). `scripts\build-app.ps1` / installer scripts overwrite that exe, so this list
+is the regression evidence for the artifact in §4.
+
+| Command | Result | Key evidence |
+| --- | --- | --- |
+| `.\scripts\e2e-test.ps1` (hold, RightCtrl, Apex) | PASS | Actual `Kal morning das baje meeting hai.`; log `ptt single key 0x00a3 Pressed` → `cancel chord … registered` → `record_session (test wav) start` → `Released` → `transcribed … elapsed_ms≈0.7 s` → `cancel chord … unregistered` → `inject ok` |
+| `.\scripts\e2e-test.ps1 -Combo` | PASS | Combo `Ctrl+Alt+Space` Pressed/Released, same text and injection |
+| `.\scripts\e2e-test.ps1 -Toggle` | PASS | Log `ptt toggle start` on first tap, `Released` ignored, second tap `ptt toggle stop`, then transcribe + inject |
+| `.\scripts\e2e-test.ps1 -Toggle -Combo` | PASS | Same in toggle + combo mode |
+| `.\scripts\e2e-test.ps1 -Cancel` | PASS | Actual empty; `shortcut … Escape Pressed` → `recording cancelled (test wav)` → chord unregistered; cancel log `cancelled=True registered=1 unregistered=1` |
+| `.\scripts\e2e-quit.ps1` | PASS | Invokes `quit_app` via CDP while recording; log `quit: requested` → `cancel chord … unregistered` → `worker stopped` → `quit: worker stopped` → `quit: exiting`; process exited on its own |
+| `.\scripts\e2e-undo.ps1` | ALL PASS | Round 1 dictates text; round 2 Ctrl+Alt+Z sends 33 backspaces; round 3 undo refused in a different window |
+| `.\scripts\e2e-test.ps1 -Paste` | PASS | Actual text matches; clipboard sentinel `hinglish-e2e-sentinel` restored. Harness sets a text sentinel because the app intentionally refuses to overwrite non-text clipboard data |
+| `.\scripts\e2e-test.ps1 -SettingsJson '{"app_overrides":[{"exe":"pwsh.exe","mode":"paste"}]}'` | PASS | Log `injecting: mode=type` → `inject: effective mode=paste` → `inject ok` |
+| `.\scripts\e2e-test.ps1 -SettingsJson '{"punctuation":false}' -Expected "Kal morning das baje meeting hai"` | PASS | 32 chars, no trailing period |
+| `.\scripts\e2e-test.ps1 -WordBank "das=10" -Expected "Kal morning 10 baje meeting hai."` | PASS | Word bank substitution applied |
+| `.\scripts\e2e-word.ps1` | PASS | Injected into `WINWORD.EXE` document with expected text |
+| `.\scripts\e2e-multi.ps1` | ALL PASS | 3 consecutive dictations each produced `Kal morning das baje meeting hai.` |
+| `.\scripts\e2e-notepad.ps1` | PASS | Log `inject: used WM_CHAR (Notepad)` in Notepad temp file |
+| `.\scripts\e2e-notepad.ps1 -Wav crates\bench\recordings\long_01.wav -Expected "Kal subah nau baje se gyaarah baje tak team ke saath sprint planning ki meeting hai aur usmen ham next release ke tasks discuss karenge."` | PASS | 12.00 s clip, 136 chars (`elapsed_ms=690`), exact match via Notepad `WM_CHAR` path |
+| `.\scripts\e2e-test.ps1 -UseMic -ExpectEmpty` | PASS | Real microphone: `warm mic ready after 140 ms (captured=0.01s, device=Microphone Array (Realtek(R) Audio))`; PTT held 3 s in silence → `transcribed: audio=3.26s rms=0.0008 vad=Some(0) raw_chars=0 elapsed_ms=8`; nothing typed |
+| `.\scripts\leak-test.ps1` | PASS | See §6 (101 rounds, memory plateau, balanced cancel chord) |
+| `cargo test --workspace` | PASS | 65 core + 8 bench + 9 src-tauri = 82 tests, 0 failed |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS | Clean (only the pre-existing `whisper-rs-sys` build-script warning) |
+
+Not rerun on this exe: `-SettingsJson '{"output_mode":"devanagari"}'` (needs the fallback
+`large-v3-turbo-q8_0` model, covered by earlier Phase 3/4 runs and unit tests), the
+real-microphone dictation accuracy run (microphone content is not deterministic in this
+room; Phase 0a covers accuracy with recorded references), and the Linux/macOS smoke tests
+(§8).
+
+## 10. Remaining gaps / open items
+
+1. **Held-out accuracy set**: the Phase 0a/Phase 0b accuracy numbers (Apex: 27.5% WER / 18.2%
+   CER; turbo+converter: 31.4% WER / 19.7% CER) are measured on the same 41 self-recorded
+   phrases that seeded parts of the converter dictionaries and word-bank examples. A fresh
+   held-out set of new Hinglish phrases recorded after freezing the dictionaries is still
+   needed for an unbiased release regression number; it requires new microphone recordings
+   and cannot be synthesised here.
+2. **Code signing certificate**: installer is unsigned (see §4); SmartScreen warning expected.
+3. **Fresh-machine install / clean-VM test** and **Linux X11 / macOS smoke tests**: not run
+   here (see §4/§8).
+4. **macOS signing/notarisation**: `Info.plist` keys are present, but signing/notarisation
+   needs an Apple Developer certificate on macOS.
+5. **whisper.cpp pin**: vendored 1.8.3 via whisper-rs-sys 0.15.0; bump to 1.9.5+ when
+   whisper-rs updates (tracked in plan §10); no user-supplied models are loaded in-process.
+6. Optional later features (LLM spelling/punctuation, streaming partials, voice commands,
+   Wayland, opt-in on-disk history) remain out of scope for v1.

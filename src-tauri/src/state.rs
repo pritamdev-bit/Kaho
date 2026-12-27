@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::SyncSender;
+use std::thread::JoinHandle;
 
 use hinglish_core::history::History;
 use hinglish_core::wordbank::WordBankEntry;
@@ -14,6 +15,7 @@ pub const DEFAULT_HOTKEY: &str = "RightCtrl";
 pub const DEFAULT_MODEL: &str = "apex-hinglish-q8_0";
 pub const DEFAULT_UNDO_HOTKEY: &str = "Ctrl+Alt+Z";
 pub const DEFAULT_CANCEL_HOTKEY: &str = "Ctrl+Alt+Esc";
+pub const DEFAULT_PTT_MODE: &str = "hold";
 
 /// Per-app injection override: when the foreground executable matches `exe` (case-insensitive),
 /// use `mode` (`type` or `paste`) instead of the global injection mode.
@@ -27,6 +29,8 @@ pub struct AppOverride {
 #[serde(default)]
 pub struct Settings {
     pub hotkey: String,
+    /// `hold` (push-to-talk) or `toggle` (press once to start, again to stop).
+    pub ptt_mode: String,
     pub undo_hotkey: String,
     pub cancel_hotkey: String,
     pub model: String,
@@ -58,6 +62,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             hotkey: DEFAULT_HOTKEY.to_string(),
+            ptt_mode: DEFAULT_PTT_MODE.to_string(),
             undo_hotkey: DEFAULT_UNDO_HOTKEY.to_string(),
             cancel_hotkey: DEFAULT_CANCEL_HOTKEY.to_string(),
             model: DEFAULT_MODEL.to_string(),
@@ -89,6 +94,9 @@ impl Settings {
         self.hotkey = self.hotkey.trim().to_string();
         if crate::hotkey::parse_hotkey(&self.hotkey).is_err() {
             self.hotkey = DEFAULT_HOTKEY.to_string();
+        }
+        if !matches!(self.ptt_mode.as_str(), "hold" | "toggle") {
+            self.ptt_mode = DEFAULT_PTT_MODE.to_string();
         }
         self.undo_hotkey = self.undo_hotkey.trim().to_string();
         if self.undo_hotkey.parse::<Shortcut>().is_err() {
@@ -221,15 +229,29 @@ pub enum WorkerCommand {
     Cancel,
     UndoLast,
     ReloadSettings(Box<Settings>),
+    /// Graceful quit: drop the engine/microphone and stop the worker thread.
+    Shutdown,
 }
 
 pub struct AppState {
     pub settings: Mutex<Settings>,
     pub status: Mutex<StatusInfo>,
     pub worker_tx: Mutex<Option<SyncSender<WorkerCommand>>>,
+    pub worker_handle: Mutex<Option<JoinHandle<()>>>,
     pub ptt_binding: Mutex<PttKey>,
+    /// True when the PTT binding is configured as toggle (press to start/stop).
+    pub ptt_toggle: AtomicBool,
+    /// True between a toggle-mode start press and the end of that recording session.
+    pub toggle_active: AtomicBool,
     pub undo_shortcut: Mutex<Shortcut>,
     pub cancel_shortcut: Mutex<Shortcut>,
+    /// The cancel chord currently registered with the OS, or None when idle. The cancel chord
+    /// is only registered while recording/transcribing and unregistered on every exit path.
+    pub active_cancel: Mutex<Option<Shortcut>>,
+    /// Set by the cancel shortcut so the worker can abort transcription before injecting.
+    pub cancel_requested: AtomicBool,
+    /// Set on quit so nothing new can start or inject while cleanup runs.
+    pub exit_requested: AtomicBool,
     pub history: Mutex<History>,
     /// Incremented every time the pill is shown; a delayed hide only runs if it still matches.
     pub pill_generation: AtomicU64,

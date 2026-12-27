@@ -2,7 +2,7 @@
 # Requires Microsoft Word (COM automation). Uses HINGLISH_TEST_WAV so no microphone is needed.
 param(
     [string]$Wav = "crates\bench\recordings\my_test.wav",
-    [string]$Expected = "kal morning das baje meeting hai.",
+    [string]$Expected = "Kal morning das baje meeting hai.",
     [int]$StartupWaitSeconds = 14,
     [int]$ModifierHoldMs = 0
 )

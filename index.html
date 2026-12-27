@@ -38,16 +38,25 @@
         <div class="settings-col">
           <section aria-labelledby="dictation-heading">
             <h2 id="dictation-heading">Dictation</h2>
-            <label>
-              Push-to-talk key (hold while speaking)
-              <select id="hotkey" name="hotkey" autocomplete="off">
-                <option value="RightCtrl">Right Ctrl — hold 1 key (recommended)</option>
-                <option value="RightAlt">Right Alt — hold 1 key</option>
-                <option value="F8">F8 — hold 1 key</option>
-                <option value="F9">F9 — hold 1 key</option>
-                <option value="Ctrl+Alt+Space">Ctrl + Alt + Space — hold 3 keys</option>
-              </select>
-            </label>
+            <div class="field-row two">
+              <label>
+                Push-to-talk key
+                <select id="hotkey" name="hotkey" autocomplete="off">
+                  <option value="RightCtrl">Right Ctrl (default)</option>
+                  <option value="RightAlt">Right Alt</option>
+                  <option value="F8">F8</option>
+                  <option value="F9">F9</option>
+                  <option value="Ctrl+Alt+Space">Ctrl + Alt + Space</option>
+                </select>
+              </label>
+              <label>
+                Activation
+                <select id="ptt-mode" name="ptt_mode" autocomplete="off">
+                  <option value="hold">Hold while speaking (default)</option>
+                  <option value="toggle">Toggle (press to start / stop)</option>
+                </select>
+              </label>
+            </div>
             <div class="field-row two">
               <label>
                 Undo shortcut

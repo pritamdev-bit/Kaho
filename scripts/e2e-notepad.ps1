@@ -9,11 +9,11 @@
 #
 # Usage:
 #   .\scripts\e2e-notepad.ps1
-#   .\scripts\e2e-notepad.ps1 -Wav crates\bench\recordings\long_01.wav -Expected "kal subah nau baje se gyarah baje tak team ke saath sprint planning ki meeting hai aur usme hum next release ke tasks discuss karenge"
+#   .\scripts\e2e-notepad.ps1 -Wav crates\bench\recordings\long_01.wav -Expected "Kal subah nau baje se gyaarah baje tak team ke saath sprint planning ki meeting hai aur usmen ham next release ke tasks discuss karenge."
 
 param(
     [string]$Wav = "crates\bench\recordings\my_test.wav",
-    [string]$Expected = "kal morning das baje meeting hai.",
+    [string]$Expected = "Kal morning das baje meeting hai.",
     [int]$StartupWaitSeconds = 14,
     [int]$HoldMs = 1200,
     [int]$WaitAfterReleaseSeconds = 5

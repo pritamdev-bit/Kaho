@@ -6,6 +6,7 @@ type AppOverride = { exe: string; mode: string };
 
 type Settings = {
   hotkey: string;
+  ptt_mode: string;
   undo_hotkey: string;
   cancel_hotkey: string;
   model: string;
@@ -322,6 +323,7 @@ async function load() {
   const settings = await invoke<Settings>("get_settings");
   savedModelId = settings.model;
   setSelectWithCustom($<HTMLSelectElement>("hotkey"), settings.hotkey);
+  $<HTMLSelectElement>("ptt-mode").value = settings.ptt_mode ?? "hold";
   setSelectWithCustom($<HTMLSelectElement>("undo-hotkey"), settings.undo_hotkey);
   setSelectWithCustom($<HTMLSelectElement>("cancel-hotkey"), settings.cancel_hotkey);
   $("undo-hint").textContent = settings.undo_hotkey;
@@ -352,6 +354,7 @@ $("save").addEventListener("click", async () => {
   const appOverrides = parseAppOverrides($<HTMLTextAreaElement>("app-overrides").value);
   const settings: Settings = {
     hotkey: $<HTMLSelectElement>("hotkey").value.trim(),
+    ptt_mode: $<HTMLSelectElement>("ptt-mode").value,
     undo_hotkey: $<HTMLSelectElement>("undo-hotkey").value.trim(),
     cancel_hotkey: $<HTMLSelectElement>("cancel-hotkey").value.trim(),
     model: $<HTMLSelectElement>("model").value,

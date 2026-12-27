@@ -27,8 +27,12 @@ uses for your dictation.
   Notepad `WM_CHAR` path, hardened clipboard fallback, model manager, word bank, microphone
   picker, VAD threshold, output options (Roman/Devanagari, capitalisation, punctuation), warm
   microphone, settings persistence, scratchpad.
-- **Phase 6 — hardening/packaging: in progress.** Installer/signing, leak protocol, quit-path
-  cleanup, `cargo audit`, held-out accuracy set and cross-platform smoke tests remain.
+- **Phase 6 — hardening/packaging: done on Windows, with open gaps documented.** Optional PTT
+  toggle mode, cancel-chord lifecycle (registered only while recording/transcribing), full
+  quit-path cleanup, NSIS + MSI installer bundles (**unsigned**), 100-dictation leak protocol
+  (PASS), `cargo audit` review and cross-platform `#[cfg]` review are recorded in
+  [`research/phase6-results.md`](research/phase6-results.md). Still open: held-out accuracy
+  set, code-signing certificate, fresh-VM install test, and Linux X11 / macOS smoke tests.
 
 ## What works today
 
@@ -37,9 +41,15 @@ uses for your dictation.
   transparent rounded window, a metallic status dot and an animated metallic wave visualizer.
 - **App icon** — the TR monogram, processed to a transparent rounded square and generated for
   Windows `.ico`, macOS `.icns`, PNGs, Store/Square logos and Android/iOS.
-- **Push-to-talk** — hold **Right Ctrl** (default), or choose Right Alt, F8, F9 or
+- **Push-to-talk** - hold **Right Ctrl** (default), or choose Right Alt, F8, F9 or
   Ctrl+Alt+Space in Settings. Single keys are polled with `GetAsyncKeyState` (Windows
-  `RegisterHotKey` cannot register a modifier alone) and are not consumed.
+  `RegisterHotKey` cannot register a modifier alone) and are not consumed. **Activation →
+  Toggle** makes PTT press-once-to-start / press-again-to-stop for the whole session (hold
+  remains the default). In toggle mode the pill shows **Listening.** until the second press.
+- **Cancel chord** - **Ctrl+Alt+Esc** (rebindable) cancels recording or a queued
+  transcription, either while the key is held or during toggle mode. It is registered with
+  the OS only while a session is recording/transcribing and unregistered on every exit path
+  (normal finish, cancel, error, quit); it is not reserved while idle.
 - **Local Whisper** — default `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman
   Hinglish output, correct English spellings); `large-v3-turbo-q8_0` + converter is selectable.
 - **Warm microphone** — the input stream is opened ahead of time and kept warm for up to
@@ -89,6 +99,7 @@ uses for your dictation.
 - [`research/plan-review.md`](research/plan-review.md) — primary-source research behind the plan: security, memory management, accuracy and verified API facts.
 - [`research/phase0a-smoke.md`](research/phase0a-smoke.md) — first smoke-test measurements on this machine.
 - [`research/phase0a-results.md`](research/phase0a-results.md) — final Phase 0a matrix, converter evaluation and decision.
+- [`research/phase6-results.md`](research/phase6-results.md) — Phase 6 hardening evidence: cancel/quit lifecycle tests, installer build (unsigned), `cargo audit` findings, 100-dictation leak protocol, performance numbers, and remaining gaps.
 - [`crates/bench/README.md`](crates/bench/README.md) — how to download models, record phrases and run the Phase 0a matrix.
 
 ## Layout
@@ -101,7 +112,8 @@ src-tauri/      Tauri v2 shell: tray, shortcuts, hotkey, worker, injector, foreg
                 commands, capabilities, icons
 src/            Settings + pill frontend (Vite + TypeScript)
 public/         Static UI assets (icon-128.png)
-scripts/        build-vulkan.ps1 (bench), build-app.ps1 (app), e2e-*.ps1 (automated tests)
+scripts/        build-vulkan.ps1 (bench), build-app.ps1 (app), build-installer.ps1 (bundles),
+                e2e-*.ps1 (automated tests), leak-test.ps1 (100-dictation leak protocol)
 models/         Downloaded GGML models (git-ignored)
 research/       Research notes and evidence
 plan.md         Project plan
@@ -119,8 +131,12 @@ npm run build           # builds dist/ (settings + pill pages)
 - The settings window opens; closing it hides it to the tray (tray menu: Settings / Quit).
 - Hold **Right Ctrl** (default), speak Hinglish, release. The pill shows Listening →
   Transcribing → Typing, then the Roman text is typed into the focused window.
-- **Ctrl+Alt+Esc** cancels a recording/transcription.
+- **Ctrl+Alt+Esc** cancels a recording/transcription (the chord is only registered while a
+  session is active).
 - **Ctrl+Alt+Z** undoes the last dictation (same window, within 60 s).
+- Tray → **Quit** (or `quit_app`) runs the full quit path: blocks new sessions, clears the
+  undo history, unregisters every global shortcut, signals the worker to drop the warm
+  microphone capture stream and Whisper engine, joins it (bounded), then exits.
 - Models are read from `$HINGLISH_MODELS_DIR`, `<app_data_dir>/models`, or (development)
   `./models` / `../models`.
 - Settings are stored in `<app_data_dir>/settings.json` (validated, written atomically).
@@ -132,6 +148,7 @@ npm run build           # builds dist/ (settings + pill pages)
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Push-to-talk key | `RightCtrl` | Right Ctrl / Right Alt / F8 / F9 / Ctrl+Alt+Space |
+| Activation | `hold` | `hold` (push-to-talk) or `toggle` (press to start / stop) |
 | Undo shortcut | `Ctrl+Alt+Z` | Ctrl+Alt+Z / Ctrl+Shift+Z / Ctrl+Alt+U |
 | Cancel shortcut | `Ctrl+Alt+Esc` | Ctrl+Alt+Esc / Ctrl+Alt+X / Ctrl+Alt+C |
 | Model | `apex-hinglish-q8_0` | Manage Models for download/delete |
@@ -183,6 +200,16 @@ cargo test --release --workspace
 # Same test with the three-key combo binding (Ctrl+Alt+Space).
 .\scripts\e2e-test.ps1 -Combo
 
+# Toggle activation mode (tap PTT to start, tap again to stop).
+.\scripts\e2e-test.ps1 -Toggle -Expected "Kal morning das baje meeting hai."
+.\scripts\e2e-test.ps1 -Toggle -Combo -Expected "Kal morning das baje meeting hai."
+
+# Cancel chord lifecycle (Ctrl+Alt+Esc while recording): nothing typed, chord unregistered.
+.\scripts\e2e-test.ps1 -Cancel
+
+# Quit path while recording: invokes quit_app via CDP, expects clean exit + cleanup log lines.
+.\scripts\e2e-quit.ps1
+
 # Word bank applied to the final text (das -> 10).
 .\scripts\e2e-test.ps1 -WordBank "das=10" -Expected "Kal morning 10 baje meeting hai."
 
@@ -209,6 +236,9 @@ cargo test --release --workspace
 .\scripts\e2e-notepad.ps1
 .\scripts\e2e-notepad.ps1 -Wav crates\bench\recordings\long_01.wav -Expected "Kal subah nau baje se gyaarah baje tak team ke saath sprint planning ki meeting hai aur usmen ham next release ke tasks discuss karenge."
 .\scripts\e2e-multi.ps1
+
+# Leak protocol: warm-up + 100 dictations (normal, cancel, max-length), memory every 10 rounds.
+.\scripts\leak-test.ps1 -CsvOut "$env:TEMP\hinglish-leak.csv"
 ```
 
 `e2e-notepad.ps1` opens a unique temp file in Notepad, reads the editor through UI Automation,
@@ -258,18 +288,36 @@ cargo build --release -p hinglish-bench
   `build-app.ps1` enables Tauri's `custom-protocol` feature so the release exe embeds `dist/`
   and loads the bundled UI instead of `devUrl` (`http://localhost:1420`).
   `--features cuda` / `--features metal` are wired for later GPU builds.
+- **Windows installer:** `.\scripts\build-installer.ps1` runs the Tauri bundler with the same
+  MSVC/Ninja/libclang/Vulkan environment and `--features vulkan,custom-protocol`, producing
+  NSIS (`.exe`) and MSI bundles in `D:\t\release\bundle` (copied to `target\release\bundle`).
+  The installer is **unsigned** — no Authenticode certificate was available; see
+  [`research/phase6-results.md`](research/phase6-results.md) for how to sign it later.
 - Note: `Cargo.toml` patches `whisper-rs-sys` to `vendor/whisper-rs-sys` to fix a Vulkan shader
   generation failure with newer `glslc` (see the comment in `Cargo.toml`).
 
 ## Known gaps / next steps
 
-Per `plan.md`:
+Phase 5 and Phase 6 are complete on Windows except for the items below; full evidence and
+numbers are in [`research/phase6-results.md`](research/phase6-results.md):
 
-- **Phase 5:** optional toggle mode for PTT (press once to start, again to stop).
-- **Phase 6:** Windows installer + code signing and fresh-machine test, 100-dictation leak
-  protocol, full quit-path cleanup, cancel-chord lifecycle (register only while
-  recording/transcribing), `cargo audit` / `cargo deny`, held-out accuracy set, Linux X11 /
-  macOS smoke tests.
+- **Code signing:** the NSIS/MSI installers are unsigned (no Authenticode certificate was
+  available), so Windows SmartScreen will warn on first run. Signing steps are in
+  `research/phase6-results.md` §4. macOS signing/notarisation also needs an Apple Developer
+  certificate on a Mac.
+- **Held-out accuracy set:** current accuracy numbers use the 41 self-recorded phrases that
+  seeded parts of the converter dictionaries and word bank. A fresh held-out phrase set is
+  still needed for an unbiased release number.
+- **Other platforms / clean VM:** Linux X11 and macOS builds and smoke tests were not run on
+  this Windows machine (guards are reviewed in `research/phase6-results.md` §8), and the
+  installer has not been tested on a clean Windows VM. Single-key PTT polling is Windows-only;
+  combo bindings are the portable path until non-Windows key-state polling is implemented.
+- **`cargo audit`:** 1 vulnerability + 3 unmaintained warnings in the Linux-only `zbus` D-Bus
+  stack pulled by `tauri-plugin-single-instance` 2.5.5; not compiled on Windows and no fixed
+  upstream plugin release exists yet (details and mitigation in
+  `research/phase6-results.md` §5). Run `cargo audit` before shipping Linux builds.
+- **whisper.cpp pin:** vendored 1.8.3 via `whisper-rs-sys` 0.15.0; bump when `whisper-rs`
+  updates (tracked in `plan.md` §10).
 - **Optional later:** local LLM spelling/punctuation, streaming partial transcription, voice
   commands ("new line", "delete that"), Wayland support, opt-in per-user adaptation, opt-in
   on-disk history.

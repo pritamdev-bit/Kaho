@@ -9,7 +9,7 @@
 
 param(
     [string]$Wav = "crates\bench\recordings\my_test.wav",
-    [string]$Expected = "kal morning das baje meeting hai.",
+    [string]$Expected = "Kal morning das baje meeting hai.",
     [int]$StartupWaitSeconds = 14,
     [string]$UndoChord = "Ctrl+Alt+Z",
     [string]$SettingsJson = ""

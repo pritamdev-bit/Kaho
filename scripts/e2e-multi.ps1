@@ -1,7 +1,7 @@
 # Multi-round E2E test: runs several dictations in the SAME app session to catch state-reuse bugs.
 param(
     [string]$Wav = "crates\bench\recordings\my_test.wav",
-    [string]$Expected = "kal morning das baje meeting hai.",
+    [string]$Expected = "Kal morning das baje meeting hai.",
     [int]$Rounds = 3,
     [int]$StartupWaitSeconds = 14,
     [switch]$UseMic

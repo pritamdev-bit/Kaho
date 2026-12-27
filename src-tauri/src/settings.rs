@@ -86,6 +86,7 @@ mod tests {
         use crate::state::AppOverride;
 
         let s = Settings {
+            ptt_mode: "bogus".into(),
             output_mode: "bogus".into(),
             vad_threshold: 9.0,
             input_device: "  Mic  ".into(),
@@ -112,6 +113,7 @@ mod tests {
             ..Settings::default()
         }
         .validate();
+        assert_eq!(s.ptt_mode, crate::state::DEFAULT_PTT_MODE);
         assert_eq!(s.output_mode, "roman");
         assert_eq!(s.vad_threshold, 0.9);
         assert_eq!(s.input_device, "Mic");

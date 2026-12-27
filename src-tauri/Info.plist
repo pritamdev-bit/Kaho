@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Hinglish Voice Agent records your voice locally to transcribe it. Audio never leaves this Mac.</string>
+  <string>Kaho uses the microphone to transcribe your speech locally on this Mac. Audio never leaves your computer.</string>
   <key>LSUIElement</key>
   <true/>
 </dict>

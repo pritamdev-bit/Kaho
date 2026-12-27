@@ -108,10 +108,29 @@ fn open_warm_mic(settings: &Settings) -> Option<WarmMic> {
     })
 }
 
-pub fn spawn(app: AppHandle, rx: Receiver<WorkerCommand>, models_dir: PathBuf, initial: Settings) {
-    let _ = std::thread::Builder::new()
+pub fn spawn(
+    app: AppHandle,
+    rx: Receiver<WorkerCommand>,
+    models_dir: PathBuf,
+    initial: Settings,
+) -> Option<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
         .name("dictation-worker".into())
-        .spawn(move || worker_main(app, rx, models_dir, initial));
+        .spawn(move || worker_main(app, rx, models_dir, initial))
+        .ok()
+}
+
+fn is_exiting(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .exit_requested
+        .load(Ordering::SeqCst)
+}
+
+/// Clear the per-session flags (toggle state and pending cancel) once a session has ended.
+fn reset_session_flags(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state.toggle_active.store(false, Ordering::SeqCst);
+    state.cancel_requested.store(false, Ordering::SeqCst);
 }
 
 fn worker_main(
@@ -127,13 +146,16 @@ fn worker_main(
     // scripts/e2e-test.ps1 to exercise the full hotkey -> worker -> inject path automatically.
     let test_wav = std::env::var_os("HINGLISH_TEST_WAV").map(PathBuf::from);
     load_and_warm(&app, &settings, &models_dir, &mut engine);
-    if test_wav.is_none() && engine.is_some() {
+    if test_wav.is_none() && engine.is_some() && !is_exiting(&app) {
         warm = open_warm_mic(&settings);
     }
 
     loop {
         match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(WorkerCommand::StartRecording) => {
+                if is_exiting(&app) {
+                    break;
+                }
                 match record_session(
                     &app,
                     &rx,
@@ -163,6 +185,10 @@ fn worker_main(
                                 settings = new_settings;
                             }
                         }
+                        reset_session_flags(&app);
+                        if is_exiting(&app) {
+                            break;
+                        }
                         if reload {
                             load_and_warm(&app, &settings, &models_dir, &mut engine);
                         }
@@ -172,19 +198,24 @@ fn worker_main(
             }
             Ok(WorkerCommand::ReloadSettings(new_settings)) => {
                 let new_settings = *new_settings;
-                let needs_reload = engine_affecting_changed(&settings, &new_settings);
                 if settings.max_seconds != new_settings.max_seconds
                     || settings.input_device != new_settings.input_device
                 {
                     warm = None;
                 }
+                let needs_reload = engine_affecting_changed(&settings, &new_settings);
                 settings = new_settings;
-                if needs_reload {
+                if needs_reload && !is_exiting(&app) {
                     load_and_warm(&app, &settings, &models_dir, &mut engine);
                 }
             }
-            Ok(WorkerCommand::UndoLast) => undo_last(&app),
+            Ok(WorkerCommand::UndoLast) => {
+                if !is_exiting(&app) {
+                    undo_last(&app);
+                }
+            }
             Ok(WorkerCommand::StopAndTranscribe) | Ok(WorkerCommand::Cancel) => {}
+            Ok(WorkerCommand::Shutdown) => break,
             Err(RecvTimeoutError::Timeout) => {
                 clear_history_if_focus_changed(&app);
                 if let Some(w) = &warm
@@ -197,6 +228,13 @@ fn worker_main(
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
+
+    // Quit path cleanup: stop capture, drop engine state then context, zeroize history.
+    reset_session_flags(&app);
+    drop(warm);
+    drop(engine);
+    crate::clear_history(&app);
+    crate::debug::log("worker stopped");
 }
 
 fn engine_affecting_changed(a: &Settings, b: &Settings) -> bool {
@@ -206,6 +244,9 @@ fn engine_affecting_changed(a: &Settings, b: &Settings) -> bool {
 /// Undo the last dictation by sending Backspaces, but only if the same window is still in front
 /// and the entry is recent (plan.md §9.8).
 fn undo_last(app: &AppHandle) {
+    if is_exiting(app) {
+        return;
+    }
     let fg = foreground::foreground_info();
     let current_window = fg.as_ref().map(|f| f.window);
     let count = {
@@ -348,6 +389,9 @@ fn record_session(
     test_wav: Option<&Path>,
     warm: &mut Option<WarmMic>,
 ) -> SessionEnd {
+    if is_exiting(app) {
+        return SessionEnd::Exit;
+    }
     if engine.is_none() {
         load_and_warm(app, settings, models_dir, engine);
         if engine.is_none() {
@@ -358,15 +402,39 @@ fn record_session(
         }
     }
 
+    // The cancel chord is registered only for the duration of this recording/transcribing
+    // session; dropping the guard unregisters it on every exit path.
+    let _cancel_guard = crate::CancelGuard::activate(app);
+    let state = app.state::<AppState>();
+    state.cancel_requested.store(false, Ordering::SeqCst);
+
     // Test hook: use a WAV file instead of the microphone (see scripts/e2e-test.ps1).
     if let Some(path) = test_wav {
         crate::debug::log(&format!("record_session (test wav) start: {}", path.display()));
         show_pill(app);
         emit_pill(app, "recording", "Listening…", 0.0);
         set_status(app, "Recording", "Listening…", engine.is_some());
+        let started = Instant::now();
         loop {
-            match rx.recv() {
-                Ok(WorkerCommand::StopAndTranscribe) => {
+            let cmd = match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(cmd) => Some(cmd),
+                Err(RecvTimeoutError::Timeout) => {
+                    if state.cancel_requested.swap(false, Ordering::SeqCst) {
+                        Some(WorkerCommand::Cancel)
+                    } else if is_exiting(app) {
+                        return SessionEnd::Exit;
+                    } else if started.elapsed() >= Duration::from_secs(settings.max_seconds as u64)
+                    {
+                        // Simulate a missed release: stop at the configured maximum length.
+                        Some(WorkerCommand::StopAndTranscribe)
+                    } else {
+                        None
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => return SessionEnd::Exit,
+            };
+            match cmd {
+                Some(WorkerCommand::StopAndTranscribe) => {
                     match hinglish_core::audio::read_wav_16k_mono(path) {
                         Ok(samples) => {
                             let duration_s = samples.len() as f64 / 16_000.0;
@@ -392,17 +460,19 @@ fn record_session(
                     }
                     break;
                 }
-                Ok(WorkerCommand::Cancel) => {
+                Some(WorkerCommand::Cancel) => {
+                    state.cancel_requested.store(false, Ordering::SeqCst);
+                    crate::debug::log("recording cancelled (test wav)");
                     set_status(app, "Idle", "Cancelled", engine.is_some());
                     emit_pill(app, "idle", "Cancelled", 0.0);
                     hide_pill_later(app);
                     break;
                 }
-                Ok(WorkerCommand::ReloadSettings(new_settings)) => {
+                Some(WorkerCommand::ReloadSettings(new_settings)) => {
                     *settings = *new_settings;
                 }
-                Ok(WorkerCommand::StartRecording) | Ok(WorkerCommand::UndoLast) => {}
-                Err(_) => return SessionEnd::Exit,
+                Some(WorkerCommand::Shutdown) => return SessionEnd::Exit,
+                Some(WorkerCommand::StartRecording) | Some(WorkerCommand::UndoLast) | None => {}
             }
         }
         return SessionEnd::Done { reload: false };
@@ -470,6 +540,7 @@ fn record_session(
                 break;
             }
             Ok(WorkerCommand::Cancel) => {
+                state.cancel_requested.store(false, Ordering::SeqCst);
                 if let Some(r) = rec.take() {
                     r.pause();
                     *warm = Some(WarmMic {
@@ -477,10 +548,16 @@ fn record_session(
                         idle_since: Instant::now(),
                     });
                 }
+                crate::debug::log("recording cancelled");
                 set_status(app, "Idle", "Cancelled", engine.is_some());
                 emit_pill(app, "idle", "Cancelled", 0.0);
                 hide_pill_later(app);
                 break;
+            }
+            Ok(WorkerCommand::Shutdown) => {
+                // Returning drops `rec` (closing the capture stream); the worker loop then drops
+                // the warm microphone and engine.
+                return SessionEnd::Exit;
             }
             Ok(WorkerCommand::ReloadSettings(new_settings)) => {
                 let new_settings = *new_settings;
@@ -496,6 +573,23 @@ fn record_session(
             }
             Ok(WorkerCommand::StartRecording) | Ok(WorkerCommand::UndoLast) => {}
             Err(RecvTimeoutError::Timeout) => {
+                if state.cancel_requested.swap(false, Ordering::SeqCst) {
+                    if let Some(r) = rec.take() {
+                        r.pause();
+                        *warm = Some(WarmMic {
+                            rec: r,
+                            idle_since: Instant::now(),
+                        });
+                    }
+                    crate::debug::log("recording cancelled");
+                    set_status(app, "Idle", "Cancelled", engine.is_some());
+                    emit_pill(app, "idle", "Cancelled", 0.0);
+                    hide_pill_later(app);
+                    break;
+                }
+                if is_exiting(app) {
+                    return SessionEnd::Exit;
+                }
                 if let Some(r) = &rec {
                     let level = r.level();
                     emit_pill(app, "recording", "Listening…", level);
@@ -601,6 +695,23 @@ fn transcribe_and_inject(
             return;
         }
     };
+    if is_exiting(app) {
+        crate::debug::log("transcription finished after quit was requested; not injecting");
+        return;
+    }
+    // Cancel can be pressed while the (blocking) transcription runs. The cancel shortcut only
+    // sets a flag then; honour it now, before converting/injecting anything.
+    if app
+        .state::<AppState>()
+        .cancel_requested
+        .swap(false, Ordering::SeqCst)
+    {
+        crate::debug::log("transcription cancelled");
+        set_status(app, "Idle", "Cancelled", true);
+        emit_pill(app, "idle", "Cancelled", 0.0);
+        hide_pill_later(app);
+        return;
+    }
     crate::debug::log(&format!(
         "transcribed: audio={:.2}s rms={:.4} vad={:?} raw_chars={} elapsed_ms={:.0}",
         audio.duration_s,
@@ -642,6 +753,24 @@ fn transcribe_and_inject(
     if final_text.is_empty() {
         set_status(app, "Idle", "Nothing to type", true);
         emit_pill(app, "idle", "Nothing to type", 0.0);
+        hide_pill_later(app);
+        return;
+    }
+
+    // The cancel chord is only active while recording/transcribing; unregister it before
+    // injecting and honour a cancel that arrived just before injection.
+    crate::deactivate_cancel(app);
+    if is_exiting(app) {
+        return;
+    }
+    if app
+        .state::<AppState>()
+        .cancel_requested
+        .swap(false, Ordering::SeqCst)
+    {
+        crate::debug::log("cancel arrived before injection");
+        set_status(app, "Idle", "Cancelled", true);
+        emit_pill(app, "idle", "Cancelled", 0.0);
         hide_pill_later(app);
         return;
     }

@@ -9,8 +9,9 @@ mod worker;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::sync_channel;
+use std::time::{Duration, Instant};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -26,6 +27,152 @@ pub(crate) fn clear_history(app: &tauri::AppHandle) {
     }
 }
 
+/// Start a graceful quit: block new work, clear history, signal the worker, unregister global
+/// shortcuts and wait (briefly) for the worker to drop the engine and microphone before exiting.
+/// Safe to call from any thread: tray menu handlers run on the main thread, so the blocking
+/// shortcut/worker cleanup runs on a short-lived helper thread.
+pub(crate) fn quit(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    if state.exit_requested.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::debug::log("quit: requested");
+    clear_history(app);
+    send_worker(app, WorkerCommand::Shutdown);
+    // Drop the sender so the worker's channel disconnects even if the bounded queue was full.
+    if let Ok(mut tx) = state.worker_tx.lock() {
+        tx.take();
+    }
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("quit-cleanup".into())
+        .spawn(move || cleanup_and_exit(app));
+}
+
+fn cleanup_and_exit(app: tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    // Unregister every global shortcut (PTT combo, undo, cancel) before exiting. If a cancel
+    // chord is still marked active (the worker has not dropped its guard yet), claim it here so
+    // it is logged as unregistered exactly once; the worker's guard drop becomes a no-op.
+    if let Ok(mut active) = state.active_cancel.lock()
+        && let Some(shortcut) = active.take()
+    {
+        crate::debug::log(&format!("cancel chord {shortcut:?} unregistered"));
+    }
+    let _ = app.global_shortcut().unregister_all();
+    if let Some(pill) = app.get_webview_window("pill") {
+        let _ = pill.hide();
+    }
+    // Wait for the worker to drop the capture stream and Whisper engine (state before context)
+    // and zeroize its buffers. If a long transcription is still running, exit anyway after a
+    // bounded wait; process teardown releases the remaining memory.
+    let handle = state.worker_handle.lock().ok().and_then(|mut h| h.take());
+    if let Some(handle) = handle {
+        let started = Instant::now();
+        while !handle.is_finished() && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        if handle.is_finished() {
+            let _ = handle.join();
+            crate::debug::log("quit: worker stopped");
+        } else {
+            crate::debug::log("quit: worker still busy; exiting");
+        }
+    }
+    clear_history(&app);
+    crate::debug::log("quit: exiting");
+    app.exit(0);
+}
+
+/// Registers the cancel chord for the duration of one recording/transcribing session and
+/// unregisters it when dropped (every exit path, including errors and cancel).
+pub(crate) struct CancelGuard {
+    app: tauri::AppHandle,
+}
+
+impl CancelGuard {
+    pub(crate) fn activate(app: &tauri::AppHandle) -> Self {
+        let guard = Self { app: app.clone() };
+        let state = app.state::<AppState>();
+        if state.exit_requested.load(Ordering::SeqCst) {
+            return guard;
+        }
+        let already_active = state
+            .active_cancel
+            .lock()
+            .map(|a| a.is_some())
+            .unwrap_or(true);
+        if already_active {
+            return guard;
+        }
+        let Some(shortcut) = state.cancel_shortcut.lock().ok().map(|s| *s) else {
+            return guard;
+        };
+        let gs = app.global_shortcut();
+        if gs.is_registered(shortcut) {
+            // Already bound to another action (should be prevented by validation); do not
+            // register a duplicate.
+            return guard;
+        }
+        match gs.register(shortcut) {
+            Ok(()) => {
+                if let Ok(mut active) = state.active_cancel.lock() {
+                    *active = Some(shortcut);
+                }
+                crate::debug::log(&format!("cancel chord {shortcut:?} registered"));
+            }
+            Err(e) => {
+                crate::debug::log(&format!("cancel chord registration failed: {e}"));
+            }
+        }
+        guard
+    }
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        deactivate_cancel(&self.app);
+    }
+}
+
+pub(crate) fn deactivate_cancel(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let shortcut = state.active_cancel.lock().ok().and_then(|mut a| a.take());
+    if let Some(shortcut) = shortcut {
+        let _ = app.global_shortcut().unregister(shortcut);
+        crate::debug::log(&format!("cancel chord {shortcut:?} unregistered"));
+    }
+}
+
+/// Handle a push-to-talk press (single key poll or combo Pressed event).
+pub(crate) fn ptt_pressed(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    if state.exit_requested.load(Ordering::SeqCst) {
+        return;
+    }
+    if state.ptt_toggle.load(Ordering::SeqCst) {
+        let was_active = state.toggle_active.fetch_xor(true, Ordering::SeqCst);
+        if was_active {
+            crate::debug::log("ptt toggle stop");
+            send_worker(app, WorkerCommand::StopAndTranscribe);
+        } else {
+            crate::debug::log("ptt toggle start");
+            send_worker(app, WorkerCommand::StartRecording);
+        }
+    } else {
+        send_worker(app, WorkerCommand::StartRecording);
+    }
+}
+
+/// Handle a push-to-talk release. Ignored in toggle mode.
+pub(crate) fn ptt_released(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    if state.ptt_toggle.load(Ordering::SeqCst) || state.exit_requested.load(Ordering::SeqCst) {
+        return;
+    }
+    send_worker(app, WorkerCommand::StopAndTranscribe);
+}
+
 /// Poll the single-key PTT binding (e.g. hold Right Ctrl). Windows' `RegisterHotKey` cannot
 /// register a modifier key on its own, so a 10 ms `GetAsyncKeyState` poll is used instead.
 fn spawn_ptt_poll(app: tauri::AppHandle) {
@@ -35,6 +182,9 @@ fn spawn_ptt_poll(app: tauri::AppHandle) {
             let mut was_down = false;
             let mut last_vk: Option<u16> = None;
             loop {
+                if app.state::<AppState>().exit_requested.load(Ordering::SeqCst) {
+                    break;
+                }
                 let vk = app
                     .state::<AppState>()
                     .ptt_binding
@@ -57,12 +207,12 @@ fn spawn_ptt_poll(app: tauri::AppHandle) {
                     if let Some(vk) = vk {
                         crate::debug::log(&format!("ptt single key {vk:#06x} Pressed"));
                     }
-                    send_worker(&app, WorkerCommand::StartRecording);
+                    ptt_pressed(&app);
                 } else if !down && was_down {
                     if let Some(vk) = vk {
                         crate::debug::log(&format!("ptt single key {vk:#06x} Released"));
                     }
-                    send_worker(&app, WorkerCommand::StopAndTranscribe);
+                    ptt_released(&app);
                 }
                 was_down = down;
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -121,15 +271,13 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    // Runs on the platform event thread: only send to the worker, never block.
+                    // Runs on the platform event thread: only update flags and send to the
+                    // worker, never block.
                     crate::debug::log(&format!("shortcut {shortcut:?} {:?}", event.state));
                     let state = app.state::<AppState>();
-                    let Ok(tx_guard) = state.worker_tx.lock() else {
+                    if state.exit_requested.load(Ordering::SeqCst) {
                         return;
-                    };
-                    let Some(tx) = tx_guard.as_ref() else {
-                        return;
-                    };
+                    }
                     let ptt = state.ptt_binding.lock().ok().map(|b| *b);
                     let undo = state.undo_shortcut.lock().ok().map(|s| *s);
                     let cancel = state.cancel_shortcut.lock().ok().map(|s| *s);
@@ -137,21 +285,18 @@ pub fn run() {
                         && &ptt == shortcut
                     {
                         match event.state {
-                            ShortcutState::Pressed => {
-                                let _ = tx.try_send(WorkerCommand::StartRecording);
-                            }
-                            ShortcutState::Released => {
-                                let _ = tx.try_send(WorkerCommand::StopAndTranscribe);
-                            }
+                            ShortcutState::Pressed => ptt_pressed(app),
+                            ShortcutState::Released => ptt_released(app),
                         }
                     } else if cancel.as_ref() == Some(shortcut)
                         && event.state == ShortcutState::Pressed
                     {
-                        let _ = tx.try_send(WorkerCommand::Cancel);
+                        state.cancel_requested.store(true, Ordering::SeqCst);
+                        send_worker(app, WorkerCommand::Cancel);
                     } else if undo.as_ref() == Some(shortcut)
                         && event.state == ShortcutState::Pressed
                     {
-                        let _ = tx.try_send(WorkerCommand::UndoLast);
+                        send_worker(app, WorkerCommand::UndoLast);
                     }
                 })
                 .build(),
@@ -235,9 +380,15 @@ pub fn run() {
                 settings: Mutex::new(settings.clone()),
                 status: Mutex::new(status),
                 worker_tx: Mutex::new(Some(tx)),
+                worker_handle: Mutex::new(None),
                 ptt_binding: Mutex::new(ptt_binding),
+                ptt_toggle: AtomicBool::new(settings.ptt_mode == "toggle"),
+                toggle_active: AtomicBool::new(false),
                 undo_shortcut: Mutex::new(undo),
                 cancel_shortcut: Mutex::new(cancel),
+                active_cancel: Mutex::new(None),
+                cancel_requested: AtomicBool::new(false),
+                exit_requested: AtomicBool::new(false),
                 history: Mutex::new(hinglish_core::history::History::new()),
                 pill_generation: AtomicU64::new(0),
                 models_dir: models_dir.clone(),
@@ -264,27 +415,19 @@ pub fn run() {
                             let _ = w.set_focus();
                         }
                     }
-                    "quit" => {
-                        clear_history(app);
-                        app.exit(0);
-                    }
+                    "quit" => crate::quit(app),
                     _ => {}
                 })
                 .build(app)?;
 
-            // Register global shortcuts: PTT combo (if the binding is a combo) + undo/cancel
-            // chords. Single-key PTT bindings are watched by the polling thread instead.
+            // Register global shortcuts: PTT combo (if the binding is a combo) + undo. Single-key
+            // PTT bindings are watched by the polling thread; the cancel chord is only registered
+            // while recording/transcribing (see CancelGuard).
             let gs = app.global_shortcut();
             if let hotkey::PttKey::Combo(shortcut) = ptt_binding
                 && let Err(e) = gs.register(shortcut)
             {
                 eprintln!("failed to register PTT shortcut `{}`: {e}", settings.hotkey);
-            }
-            if let Err(e) = gs.register(cancel) {
-                eprintln!(
-                    "failed to register cancel shortcut `{}`: {e}",
-                    settings.cancel_hotkey
-                );
             }
             if let Err(e) = gs.register(undo) {
                 eprintln!(
@@ -315,7 +458,10 @@ pub fn run() {
 
             // Watch single-key PTT bindings (e.g. hold Right Ctrl) and start the worker.
             spawn_ptt_poll(handle.clone());
-            worker::spawn(handle, rx, models_dir, settings);
+            let worker_handle = worker::spawn(handle, rx, models_dir, settings);
+            if let Ok(mut slot) = app.state::<AppState>().worker_handle.lock() {
+                *slot = worker_handle;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

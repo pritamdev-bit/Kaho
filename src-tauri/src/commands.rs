@@ -2,6 +2,8 @@
 //! capability ACL (see `build.rs` + `capabilities/`) already prevents the pill from calling
 //! them, and this is defence in depth.
 
+use std::sync::atomic::Ordering;
+
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
@@ -79,51 +81,70 @@ pub fn save_settings(
         .undo_shortcut
         .lock()
         .map_err(|_| "state unavailable".to_string())?;
-    let old_cancel = *state
-        .cancel_shortcut
+    let old_active_cancel: Option<Shortcut> = *state
+        .active_cancel
         .lock()
         .map_err(|_| "state unavailable".to_string())?;
+    let cancel_active = old_active_cancel.is_some();
 
-    let mut old_combos = vec![old_undo, old_cancel];
-    if let PttKey::Combo(c) = old_binding {
+    // The cancel chord is only registered while a recording/transcribing session is active;
+    // undo and the PTT combo are always registered.
+    let mut old_combos: Vec<Shortcut> = vec![old_undo];
+    if let Some(c) = old_active_cancel
+        && !old_combos.contains(&c)
+    {
         old_combos.push(c);
     }
-    let mut new_combos = vec![new_undo, new_cancel];
-    if let PttKey::Combo(c) = new_binding {
+    if let PttKey::Combo(c) = old_binding
+        && !old_combos.contains(&c)
+    {
+        old_combos.push(c);
+    }
+    let mut new_combos: Vec<Shortcut> = vec![new_undo];
+    if cancel_active && !new_combos.contains(&new_cancel) {
+        new_combos.push(new_cancel);
+    }
+    if let PttKey::Combo(c) = new_binding
+        && !new_combos.contains(&c)
+    {
         new_combos.push(c);
     }
 
     // Re-register the global shortcuts as one transaction: unregister combos that are no longer
     // used, register new ones, and roll everything back if a registration fails.
     let gs = app.global_shortcut();
-    for old in &old_combos {
-        if !new_combos.contains(old) {
-            let _ = gs.unregister(*old);
-        }
+    let to_unregister: Vec<Shortcut> = old_combos
+        .iter()
+        .copied()
+        .filter(|s| !new_combos.contains(s))
+        .collect();
+    let to_register: Vec<Shortcut> = new_combos
+        .iter()
+        .copied()
+        .filter(|s| !old_combos.contains(s))
+        .collect();
+    for old in &to_unregister {
+        let _ = gs.unregister(*old);
     }
     let mut registered: Vec<Shortcut> = Vec::new();
-    for new in &new_combos {
-        if !old_combos.contains(new) {
-            if let Err(e) = gs.register(*new) {
-                for r in &registered {
-                    let _ = gs.unregister(*r);
-                }
-                for old in &old_combos {
-                    if !new_combos.contains(old) {
-                        let _ = gs.register(*old);
-                    }
-                }
-                let label = if *new == new_undo {
-                    &settings.undo_hotkey
-                } else if *new == new_cancel {
-                    &settings.cancel_hotkey
-                } else {
-                    &settings.hotkey
-                };
-                return Err(format!("could not register hotkey `{label}`: {e}"));
+    for new in &to_register {
+        if let Err(e) = gs.register(*new) {
+            for r in &registered {
+                let _ = gs.unregister(*r);
             }
-            registered.push(*new);
+            for old in &to_unregister {
+                let _ = gs.register(*old);
+            }
+            let label = if *new == new_undo {
+                &settings.undo_hotkey
+            } else if *new == new_cancel {
+                &settings.cancel_hotkey
+            } else {
+                &settings.hotkey
+            };
+            return Err(format!("could not register hotkey `{label}`: {e}"));
         }
+        registered.push(*new);
     }
 
     if let Ok(mut slot) = state.ptt_binding.lock() {
@@ -135,6 +156,15 @@ pub fn save_settings(
     if let Ok(mut slot) = state.cancel_shortcut.lock() {
         *slot = new_cancel;
     }
+    if cancel_active
+        && let Ok(mut slot) = state.active_cancel.lock()
+        && slot.is_some()
+    {
+        *slot = Some(new_cancel);
+    }
+    state
+        .ptt_toggle
+        .store(settings.ptt_mode == "toggle", Ordering::SeqCst);
 
     settings_io::save_settings(&state.settings_path, &settings)
         .map_err(|e| format!("failed to save settings: {e}"))?;
@@ -247,7 +277,6 @@ pub fn clear_history(app: AppHandle, window: WebviewWindow) -> Result<(), String
 #[tauri::command]
 pub fn quit_app(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_settings_window(&window)?;
-    crate::clear_history(&app);
-    app.exit(0);
+    crate::quit(&app);
     Ok(())
 }
