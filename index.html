@@ -11,285 +11,667 @@
   </head>
   <body class="settings">
     <a class="skip-link" href="#main">Skip to settings</a>
-    <main id="main">
-      <header>
-        <img
-          class="app-logo"
-          src="/icon-128.png"
-          alt=""
-          width="56"
-          height="56"
-          fetchpriority="high"
-        />
-        <div class="header-text">
-          <div class="title-row">
-            <h1 translate="no">कaho</h1>
+
+    <!-- First-run Getting Started wizard -->
+    <div id="onboarding" class="onboarding" hidden>
+      <div class="onboarding-card" role="region" aria-labelledby="onboarding-title">
+        <header class="onboarding-head">
+          <div class="onboarding-brand">
+            <img
+              class="app-logo"
+              src="/icon-128.png"
+              alt=""
+              width="52"
+              height="52"
+              fetchpriority="high"
+            />
+            <div>
+              <div class="title-row">
+                <h1 translate="no">कaho</h1>
+                <span class="tagline">Hinglish voice typing</span>
+              </div>
+              <p class="onboarding-kicker">Getting started</p>
+            </div>
+          </div>
+          <ol class="onboarding-steps" aria-label="Setup progress">
+            <li data-step-dot="1" class="active">
+              <span>1</span>
+              Welcome
+            </li>
+            <li data-step-dot="2">
+              <span>2</span>
+              System &amp; model
+            </li>
+            <li data-step-dot="3">
+              <span>3</span>
+              How to use
+            </li>
+          </ol>
+        </header>
+
+        <div class="onboarding-body">
+          <div id="onboarding-step-1" class="onboarding-step" data-step="1">
+            <p class="onboarding-eyebrow">Welcome</p>
+            <h2 id="onboarding-title" class="onboarding-title" tabindex="-1">
+              Type Hinglish by talking.
+            </h2>
+            <p class="onboarding-lead">
+              Kaho is a private, local voice keyboard. Hold a key, speak naturally, and release —
+              Roman Hinglish appears at your cursor in any app.
+            </p>
+            <ul class="onboarding-points">
+              <li>
+                <strong>100% local.</strong> Audio and transcripts never leave your computer.
+              </li>
+              <li>
+                <strong>Hinglish, ready to send.</strong> Hindi + English in casual Roman script,
+                with English spellings kept correct.
+              </li>
+              <li>
+                <strong>Works everywhere you type.</strong> Notepad, browser, chat, docs, terminal
+                — wherever the cursor is.
+              </li>
+            </ul>
+            <p class="hint onboarding-note">
+              Next, Kaho checks your system and picks the best model for this computer. The
+              download is about 0.9&nbsp;GB and happens once; after that Kaho works offline.
+            </p>
+            <div class="onboarding-actions">
+              <button id="onboarding-start" type="button">Check my system</button>
+            </div>
+          </div>
+
+          <div id="onboarding-step-2" class="onboarding-step" data-step="2" hidden>
+            <p class="onboarding-eyebrow">Step 2 of 3</p>
+            <h2 id="onboarding-system-title" class="onboarding-title" tabindex="-1">
+              Checking your system…
+            </h2>
+            <p id="onboarding-check-status" class="onboarding-lead">
+              Looking at your CPU, memory and graphics support.
+            </p>
+
+            <div id="onboarding-system-error" class="onboarding-error" hidden role="alert">
+              <p id="onboarding-system-error-text"></p>
+              <button id="onboarding-system-retry" type="button" class="secondary">
+                Try again
+              </button>
+            </div>
+
+            <div id="onboarding-system-result" hidden>
+              <div
+                id="onboarding-specs"
+                class="spec-grid"
+                aria-label="System specifications"
+              ></div>
+
+              <div class="reco-card">
+                <div class="reco-card-head">
+                  <div class="reco-card-text">
+                    <p id="onboarding-reco-kicker" class="reco-kicker">
+                      Recommended for your PC
+                    </p>
+                    <h3 id="onboarding-reco-name" class="reco-name">…</h3>
+                    <p id="onboarding-reco-reason" class="reco-reason"></p>
+                  </div>
+                  <span id="onboarding-reco-badge" class="reco-badge">Recommended</span>
+                </div>
+                <div id="onboarding-reco-meta" class="reco-meta"></div>
+              </div>
+
+              <div id="onboarding-download" class="onboarding-download" hidden>
+                <div class="download-row">
+                  <span id="onboarding-download-label">Starting download…</span>
+                  <span id="onboarding-download-pct" class="download-pct">0%</span>
+                </div>
+                <progress
+                  id="onboarding-progress"
+                  class="model-progress"
+                  max="100"
+                  value="0"
+                ></progress>
+                <p
+                  id="onboarding-download-status"
+                  class="hint"
+                  role="status"
+                  aria-live="polite"
+                ></p>
+              </div>
+
+              <details id="onboarding-alt" class="onboarding-alt">
+                <summary>Use a different model</summary>
+                <label>
+                  Model
+                  <select id="onboarding-model" autocomplete="off"></select>
+                </label>
+                <p id="onboarding-alt-hint" class="hint"></p>
+                <div class="inline-actions">
+                  <button id="onboarding-download-alt" type="button" class="secondary">
+                    Download selected model
+                  </button>
+                </div>
+              </details>
+
+              <div id="onboarding-model-error" class="onboarding-error" hidden role="alert">
+                <p id="onboarding-model-error-text"></p>
+                <div class="inline-actions">
+                  <button id="onboarding-retry" type="button" class="secondary">
+                    Retry download
+                  </button>
+                  <button id="onboarding-skip" type="button" class="link-button">
+                    Skip for now
+                  </button>
+                </div>
+              </div>
+
+              <div class="onboarding-actions">
+                <button id="onboarding-back-1" type="button" class="secondary">Back</button>
+                <button id="onboarding-continue" type="button" disabled>Continue</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="onboarding-step-3" class="onboarding-step" data-step="3" hidden>
+            <p class="onboarding-eyebrow">Step 3 of 3</p>
+            <h2 id="onboarding-howto-title" class="onboarding-title" tabindex="-1">
+              You're ready to dictate.
+            </h2>
+            <p class="onboarding-lead">
+              Use Kaho in any app — your text appears wherever the cursor is.
+            </p>
+            <ol class="howto-list">
+              <li>
+                <span class="howto-num">1</span>
+                <div>
+                  <h3>
+                    Hold <kbd id="onboarding-hotkey">Right Ctrl</kbd> and speak naturally
+                  </h3>
+                  <p>
+                    Say it the way you talk, mixing Hindi and English:
+                    <em>“kal morning 10 baje meeting hai”</em>. Release the key when you finish.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <span class="howto-num">2</span>
+                <div>
+                  <h3>Release — the text is typed for you</h3>
+                  <p>
+                    Kaho transcribes locally in a moment and types Roman Hinglish at your cursor.
+                    Try it in Notepad, a browser field, or your chat app.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <span class="howto-num">3</span>
+                <div>
+                  <h3>Make it yours in Settings</h3>
+                  <p>
+                    Open the tray icon → <strong>Settings</strong> to switch to Toggle mode (press
+                    once to start, press again to stop), change your push-to-talk key, add a word
+                    bank, and manage models.
+                  </p>
+                </div>
+              </li>
+            </ol>
+            <p id="onboarding-wayland-note" class="hint onboarding-note" hidden></p>
+            <div class="onboarding-tips">
+              <span id="onboarding-undo-tip">
+                <strong>Undo:</strong> <kbd id="onboarding-undo">Ctrl+Alt+Z</kbd>
+              </span>
+              <span id="onboarding-cancel-tip">
+                <strong>Cancel while recording:</strong>
+                <kbd id="onboarding-cancel">Ctrl+Alt+Esc</kbd>
+              </span>
+              <span><strong>Reopen this guide:</strong> Settings → Run setup guide again</span>
+            </div>
+            <p class="hint onboarding-note">
+              Nothing you say leaves this computer. The model is stored locally and verified
+              before use.
+            </p>
+            <p
+              id="onboarding-finish-error"
+              class="onboarding-error onboarding-finish-error"
+              hidden
+              role="alert"
+            ></p>
+            <div class="onboarding-actions">
+              <button id="onboarding-back-2" type="button" class="secondary">Back</button>
+              <button id="onboarding-finish" type="button">Finish setup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings shell: left sidebar, right content -->
+    <div id="app-shell" class="app-shell" hidden>
+      <aside class="sidebar" aria-label="Settings navigation">
+        <div class="sidebar-brand">
+          <img
+            class="app-logo"
+            src="/icon-128.png"
+            alt=""
+            width="42"
+            height="42"
+            fetchpriority="high"
+          />
+          <div class="header-text">
+            <div class="title-row">
+              <h1 translate="no">कaho</h1>
+            </div>
             <span class="tagline">Hinglish voice typing</span>
           </div>
-          <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
         </div>
-        <div class="actions">
+
+        <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
+
+        <nav class="nav" aria-label="Settings sections">
+          <button
+            type="button"
+            class="nav-item active"
+            data-panel="dictation"
+            aria-current="page"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+              <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9" />
+            </svg>
+            Dictation
+          </button>
+          <button type="button" class="nav-item" data-panel="models">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 3.5 7.5 12 12l8.5-4.5L12 3Z" />
+              <path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16.5 12 21l8.5-4.5" />
+            </svg>
+            Models
+          </button>
+          <button type="button" class="nav-item" data-panel="audio">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" />
+            </svg>
+            Audio &amp; speech
+          </button>
+          <button type="button" class="nav-item" data-panel="typing">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 4h14v16H5z" />
+              <path d="M9 8h6M9 12h6M9 16h3" />
+            </svg>
+            Typing &amp; apps
+          </button>
+          <button type="button" class="nav-item" data-panel="words">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z" />
+              <path d="M4 20.5A2.5 2.5 0 0 0 6.5 21H20M8 7.5h8M8 11h6" />
+            </svg>
+            Word bank
+          </button>
+          <button type="button" class="nav-item" data-panel="privacy">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 5 6v5c0 4.5 2.9 8.2 7 10 4.1-1.8 7-5.5 7-10V6l-7-3Z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            Privacy &amp; data
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
           <button id="save" type="button">Save Settings</button>
           <span id="save-result" class="hint" role="status" aria-live="polite"></span>
+          <button id="open-setup-guide" type="button" class="link-button">
+            Run setup guide again
+          </button>
         </div>
-      </header>
+      </aside>
 
-      <div class="settings-grid">
-        <div class="settings-col">
-          <section aria-labelledby="dictation-heading">
-            <h2 id="dictation-heading">Dictation</h2>
-            <div class="field-row two">
-              <label>
-                Push-to-talk key
-                <select id="hotkey" name="hotkey" autocomplete="off">
-                  <option value="RightCtrl">Right Ctrl (default)</option>
-                  <option value="RightAlt">Right Alt</option>
-                  <option value="F8">F8</option>
-                  <option value="F9">F9</option>
-                  <option value="F10">F10</option>
-                  <option value="End">End</option>
-                  <option value="Pause">Pause</option>
-                  <option value="Ctrl+Alt+Space">Ctrl + Alt + Space</option>
-                </select>
-              </label>
-              <label>
-                Activation
-                <select id="ptt-mode" name="ptt_mode" autocomplete="off">
-                  <option value="hold">Hold while speaking (default)</option>
-                  <option value="toggle">Toggle (press to start / stop)</option>
-                </select>
-              </label>
-            </div>
-            <p id="wayland-hint" class="hint" hidden></p>
-            <div class="field-row two">
-              <label>
-                Undo shortcut
-                <select id="undo-hotkey" name="undo_hotkey" autocomplete="off">
-                  <option value="Ctrl+Alt+Z">Ctrl + Alt + Z (default)</option>
-                  <option value="Ctrl+Shift+Z">Ctrl + Shift + Z</option>
-                  <option value="Ctrl+Alt+U">Ctrl + Alt + U</option>
-                </select>
-              </label>
-              <label>
-                Cancel shortcut
-                <select id="cancel-hotkey" name="cancel_hotkey" autocomplete="off">
-                  <option value="Ctrl+Alt+Esc">Ctrl + Alt + Esc (default)</option>
-                  <option value="Ctrl+Alt+X">Ctrl + Alt + X</option>
-                  <option value="Ctrl+Alt+C">Ctrl + Alt + C</option>
-                </select>
-              </label>
-            </div>
+      <main id="main">
+        <header class="page-head">
+          <div>
+            <p class="page-eyebrow">Settings</p>
+            <h2 id="page-title" class="page-title">Dictation</h2>
+            <p id="page-subtitle" class="page-subtitle">
+              Choose how Kaho listens and what it writes.
+            </p>
+          </div>
+        </header>
 
-            <div class="field">
-              <div class="field-head">
-                <label for="model">Model</label>
-                <button id="manage-models" type="button" class="link-button">Manage Models</button>
+        <div class="panels">
+          <!-- Dictation -->
+          <div class="panel" data-panel="dictation" id="panel-dictation">
+            <section aria-labelledby="dictation-heading">
+              <h2 id="dictation-heading">Push-to-talk &amp; shortcuts</h2>
+              <div class="field-row two">
+                <label>
+                  Push-to-talk key
+                  <select id="hotkey" name="hotkey" autocomplete="off">
+                    <option value="RightCtrl">Right Ctrl (default)</option>
+                    <option value="RightAlt">Right Alt</option>
+                    <option value="F8">F8</option>
+                    <option value="F9">F9</option>
+                    <option value="F10">F10</option>
+                    <option value="End">End</option>
+                    <option value="Pause">Pause</option>
+                    <option value="Ctrl+Alt+Space">Ctrl + Alt + Space</option>
+                  </select>
+                </label>
+                <label>
+                  Activation
+                  <select id="ptt-mode" name="ptt_mode" autocomplete="off">
+                    <option value="hold">Hold while speaking (default)</option>
+                    <option value="toggle">Toggle (press to start / stop)</option>
+                  </select>
+                </label>
               </div>
-              <select id="model" name="model" autocomplete="off"></select>
+              <p id="wayland-hint" class="hint" hidden></p>
+              <div class="field-row two">
+                <label>
+                  Undo shortcut
+                  <select id="undo-hotkey" name="undo_hotkey" autocomplete="off">
+                    <option value="Ctrl+Alt+Z">Ctrl + Alt + Z (default)</option>
+                    <option value="Ctrl+Shift+Z">Ctrl + Shift + Z</option>
+                    <option value="Ctrl+Alt+U">Ctrl + Alt + U</option>
+                  </select>
+                </label>
+                <label>
+                  Cancel shortcut
+                  <select id="cancel-hotkey" name="cancel_hotkey" autocomplete="off">
+                    <option value="Ctrl+Alt+Esc">Ctrl + Alt + Esc (default)</option>
+                    <option value="Ctrl+Alt+X">Ctrl + Alt + X</option>
+                    <option value="Ctrl+Alt+C">Ctrl + Alt + C</option>
+                  </select>
+                </label>
+              </div>
+              <p class="hint">
+                Hold the key while you speak. With <strong>Toggle</strong> activation, press once
+                to start listening and press again to stop.
+              </p>
+            </section>
+
+            <section aria-labelledby="output-heading">
+              <h2 id="output-heading">Language &amp; output</h2>
+              <div class="field-row two">
+                <label>
+                  Language
+                  <select id="language" name="language" autocomplete="off">
+                    <option value="hi">Hindi + English (hi) — recommended</option>
+                    <option value="auto">
+                      Auto-detect (hi/en) — slower, best for pure English
+                    </option>
+                    <option value="en">English (en)</option>
+                  </select>
+                </label>
+                <label>
+                  Output
+                  <select id="output-mode" name="output_mode" autocomplete="off">
+                    <option value="roman">Roman Hinglish (default)</option>
+                    <option value="devanagari">Devanagari (raw model script)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-row two">
+                <label>
+                  Max recording (s)
+                  <input
+                    id="max-seconds"
+                    name="max_seconds"
+                    type="number"
+                    inputmode="numeric"
+                    min="5"
+                    max="120"
+                    step="1"
+                    autocomplete="off"
+                  />
+                </label>
+                <div class="checkbox-field">
+                  <span class="field-label">Formatting</span>
+                  <div class="checkbox-row">
+                    <label class="row">
+                      <input id="capitalize" name="capitalize" type="checkbox" />
+                      Capitalize
+                    </label>
+                    <label class="row">
+                      <input id="punctuation" name="punctuation" type="checkbox" />
+                      Punctuation
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="current-model-heading">
+              <h2 id="current-model-heading">Active model</h2>
+              <div class="model-summary">
+                <div>
+                  <span class="label">Currently saved model</span>
+                  <strong id="dictation-model-name">…</strong>
+                  <p id="dictation-model-hint" class="hint"></p>
+                </div>
+                <button
+                  id="manage-models"
+                  type="button"
+                  class="secondary"
+                  data-goto-panel="models"
+                >
+                  Manage models
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Models -->
+          <div class="panel" data-panel="models" id="panel-models" hidden>
+            <div id="models-reco" class="reco-banner" hidden>
+              <div class="reco-banner-text">
+                <p class="reco-kicker">Recommended for this PC</p>
+                <p class="reco-banner-line">
+                  <strong id="models-reco-name">…</strong>
+                </p>
+                <p id="models-reco-reason" class="hint"></p>
+              </div>
+              <button id="download-recommended" type="button" class="secondary">
+                Download
+              </button>
             </div>
 
-            <label>
-              Language
-              <select id="language" name="language" autocomplete="off">
-                <option value="hi">Hindi + English (hi) — recommended</option>
-                <option value="auto">Auto-detect (hi/en) — slower, best for pure English</option>
-                <option value="en">English (en)</option>
-              </select>
-            </label>
-
-            <div class="field-row two">
-              <label>
-                Output
-                <select id="output-mode" name="output_mode" autocomplete="off">
-                  <option value="roman">Roman Hinglish (default)</option>
-                  <option value="devanagari">Devanagari (raw model script)</option>
-                </select>
-              </label>
-              <label>
-                Max recording (s)
-                <input
-                  id="max-seconds"
-                  name="max_seconds"
-                  type="number"
-                  inputmode="numeric"
-                  min="5"
-                  max="120"
-                  step="1"
-                  autocomplete="off"
-                />
-              </label>
-            </div>
-
-            <div class="field-row">
+            <section aria-labelledby="active-model-heading">
+              <h2 id="active-model-heading">Active model</h2>
               <div class="field">
                 <div class="field-head">
-                  <label for="input-device">Microphone</label>
-                  <button id="refresh-devices" type="button" class="link-button">Refresh</button>
+                  <label for="model">Whisper model</label>
                 </div>
-                <select id="input-device" name="input_device" autocomplete="off"></select>
+                <select id="model" name="model" autocomplete="off"></select>
               </div>
-              <label>
-                VAD threshold
-                <input
-                  id="vad-threshold"
-                  name="vad_threshold"
-                  type="number"
-                  inputmode="decimal"
-                  min="0.1"
-                  max="0.9"
-                  step="0.05"
-                  autocomplete="off"
-                />
-              </label>
-            </div>
+              <p class="hint">
+                Choose an installed model here, then click <strong>Save Settings</strong>. New
+                models are downloaded below; every file is verified against its pinned SHA-256
+                before use.
+              </p>
+              <p class="hint">
+                Models folder: <code id="models-dir">…</code>
+              </p>
+            </section>
 
-            <div class="checkbox-row">
+            <section aria-labelledby="model-list-heading">
+              <h2 id="model-list-heading">Available models</h2>
+              <div id="model-list" class="model-list"></div>
+              <p
+                id="model-status"
+                class="hint model-status"
+                role="status"
+                aria-live="polite"
+              ></p>
+            </section>
+          </div>
+
+          <!-- Audio & speech -->
+          <div class="panel" data-panel="audio" id="panel-audio" hidden>
+            <section aria-labelledby="mic-heading">
+              <h2 id="mic-heading">Microphone &amp; speech detection</h2>
+              <div class="field-row two">
+                <div class="field">
+                  <div class="field-head">
+                    <label for="input-device">Microphone</label>
+                    <button id="refresh-devices" type="button" class="link-button">
+                      Refresh
+                    </button>
+                  </div>
+                  <select id="input-device" name="input_device" autocomplete="off"></select>
+                </div>
+                <label>
+                  VAD threshold
+                  <input
+                    id="vad-threshold"
+                    name="vad_threshold"
+                    type="number"
+                    inputmode="decimal"
+                    min="0.1"
+                    max="0.9"
+                    step="0.05"
+                    autocomplete="off"
+                  />
+                </label>
+              </div>
               <label class="row">
                 <input id="vad" name="vad" type="checkbox" />
                 Reject silence (VAD)
               </label>
-              <label class="row">
-                <input id="capitalize" name="capitalize" type="checkbox" />
-                Capitalize
-              </label>
-              <label class="row">
-                <input id="punctuation" name="punctuation" type="checkbox" />
-                Punctuation
-              </label>
-            </div>
-          </section>
+              <p class="hint">
+                Kaho downloads a small Silero VAD model (~885&nbsp;KB) automatically on first use.
+                Silence and background noise are rejected before Whisper runs, which prevents
+                stray “nan” or repeated-word hallucinations. Higher threshold = stricter.
+              </p>
+            </section>
+          </div>
 
-          <section aria-labelledby="scratchpad-heading">
-            <h2 id="scratchpad-heading">Scratchpad (Last Dictation)</h2>
-            <div class="scratch">
-              <div><span class="label">Raw</span><pre id="raw"></pre></div>
-              <div>
-                <span class="label">Converted</span><pre id="converted"></pre>
+          <!-- Typing & apps -->
+          <div class="panel" data-panel="typing" id="panel-typing" hidden>
+            <section aria-labelledby="injection-heading">
+              <h2 id="injection-heading">Text injection</h2>
+              <div class="field-row two">
+                <label>
+                  Mode
+                  <select id="injection-mode" name="injection_mode" autocomplete="off">
+                    <option value="type">Type directly (recommended)</option>
+                    <option value="paste">Clipboard paste (fallback)</option>
+                  </select>
+                </label>
+                <label>
+                  Paste delay (ms)
+                  <input
+                    id="paste-delay"
+                    name="paste_delay_ms"
+                    type="number"
+                    inputmode="numeric"
+                    min="50"
+                    max="2000"
+                    step="10"
+                    autocomplete="off"
+                  />
+                </label>
               </div>
-              <div>
-                <span class="label">Final</span><pre id="final" aria-live="polite"></pre>
-              </div>
-            </div>
-            <p class="hint">
-              Undo: <code id="undo-hint">Ctrl+Alt+Z</code> (same window, 60 s) · Memory only —
-              cleared on hide.
-            </p>
-          </section>
-        </div>
+              <p class="hint">
+                If an app refuses simulated typing, switch to <strong>Clipboard paste</strong> or
+                add a per-app override below.
+              </p>
+            </section>
 
-        <div class="settings-col">
-          <section aria-labelledby="injection-heading">
-            <h2 id="injection-heading">Injection</h2>
-            <div class="field-row">
+            <section aria-labelledby="rules-heading">
+              <h2 id="rules-heading">App rules</h2>
               <label>
-                Mode
-                <select id="injection-mode" name="injection_mode" autocomplete="off">
-                  <option value="type">Type directly (recommended)</option>
-                  <option value="paste">Clipboard paste (fallback)</option>
-                </select>
-              </label>
-              <label>
-                Paste delay (ms)
-                <input
-                  id="paste-delay"
-                  name="paste_delay_ms"
-                  type="number"
-                  inputmode="numeric"
-                  min="50"
-                  max="2000"
-                  step="10"
+                Blocked apps (one name fragment per line)
+                <textarea
+                  id="blocklist"
+                  name="blocklist"
+                  rows="2"
                   autocomplete="off"
-                />
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="keepass&#10;1password"
+                ></textarea>
               </label>
-            </div>
-            <label>
-              Blocked apps (one name fragment per line)
+              <label>
+                Per-app overrides (one per line: app.exe = paste)
+                <textarea
+                  id="app-overrides"
+                  name="app_overrides"
+                  rows="2"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="winword.exe = paste"
+                ></textarea>
+              </label>
+              <p class="hint">
+                Blocked apps never receive dictated text. Per-app overrides choose typing or
+                clipboard paste for a specific executable. These checks are Windows-only for now.
+              </p>
+            </section>
+          </div>
+
+          <!-- Word bank -->
+          <div class="panel" data-panel="words" id="panel-words" hidden>
+            <section aria-labelledby="word-bank-heading">
+              <h2 id="word-bank-heading">Word bank</h2>
+              <p class="hint">
+                One pair per line: <code>wrong = correct</code> (or
+                <code>wrong -&gt; correct</code>). Phrases work too, e.g.
+                <code>do tin = 2-3</code>. Corrections apply to every dictation.
+              </p>
               <textarea
-                id="blocklist"
-                name="blocklist"
-                rows="2"
+                id="word-bank"
+                name="word_bank"
+                rows="10"
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
-                placeholder="keepass&#10;1password"
+                placeholder="kaaphi = kaafi&#10;nahin = nahi&#10;do tin = 2-3"
               ></textarea>
-            </label>
-            <label>
-              Per-app overrides (one per line: app.exe = paste)
-              <textarea
-                id="app-overrides"
-                name="app_overrides"
-                rows="2"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                placeholder="winword.exe = paste"
-              ></textarea>
-            </label>
-          </section>
+            </section>
+          </div>
 
-          <section aria-labelledby="privacy-heading">
-            <h2 id="privacy-heading">Privacy</h2>
-            <p class="hint">
-              Audio and transcripts stay in memory; the only network request is the model
-              download. Last dictation is kept in memory for undo and cleared on focus change,
-              hide, and quit.
-            </p>
-            <div class="inline-actions">
-              <button id="clear-history" type="button" class="secondary">
-                Clear Last Dictation
-              </button>
-              <span
-                id="clear-history-result"
-                class="hint"
-                role="status"
-                aria-live="polite"
-              ></span>
-            </div>
-          </section>
+          <!-- Privacy & data -->
+          <div class="panel" data-panel="privacy" id="panel-privacy" hidden>
+            <section aria-labelledby="privacy-heading">
+              <h2 id="privacy-heading">Privacy</h2>
+              <p class="hint">
+                Audio and transcripts stay in memory; the only network request is the model
+                download. The last dictation is kept in memory for undo and cleared on focus
+                change, hide, and quit.
+              </p>
+              <div class="inline-actions">
+                <button id="clear-history" type="button" class="secondary">
+                  Clear Last Dictation
+                </button>
+                <span
+                  id="clear-history-result"
+                  class="hint"
+                  role="status"
+                  aria-live="polite"
+                ></span>
+              </div>
+            </section>
 
-          <section aria-labelledby="word-bank-heading">
-            <h2 id="word-bank-heading">Word Bank</h2>
-            <p class="hint">
-              One pair per line: <code>wrong = correct</code> (or <code>wrong -&gt; correct</code>).
-              Phrases work too, e.g. <code>do tin = 2-3</code>.
-            </p>
-            <textarea
-              id="word-bank"
-              name="word_bank"
-              rows="4"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              placeholder="kaaphi = kaafi&#10;nahin = nahi&#10;do tin = 2-3"
-            ></textarea>
-          </section>
+            <section aria-labelledby="scratchpad-heading">
+              <h2 id="scratchpad-heading">Scratchpad (last dictation)</h2>
+              <div class="scratch">
+                <div><span class="label">Raw</span><pre id="raw"></pre></div>
+                <div>
+                  <span class="label">Converted</span><pre id="converted"></pre>
+                </div>
+                <div>
+                  <span class="label">Final</span>
+                  <pre id="final" aria-live="polite"></pre>
+                </div>
+              </div>
+              <p class="hint">
+                Undo: <code id="undo-hint">Ctrl+Alt+Z</code> (same window, 60 s) · Memory only —
+                cleared on hide.
+              </p>
+            </section>
+          </div>
         </div>
-      </div>
-    </main>
-
-    <dialog id="model-dialog" class="model-dialog" aria-labelledby="model-dialog-title">
-      <div class="dialog-head">
-        <div>
-          <h2 id="model-dialog-title">Model Manager</h2>
-          <p class="hint">
-            Download models here. Every file is verified against its pinned SHA-256 before use.
-          </p>
-        </div>
-        <button
-          id="model-dialog-close"
-          type="button"
-          class="icon-button"
-          aria-label="Close model manager"
-        >
-          ×
-        </button>
-      </div>
-      <div id="model-list" class="model-list"></div>
-      <div class="dialog-foot">
-        <span id="model-dialog-status" class="hint" role="status" aria-live="polite"></span>
-      </div>
-    </dialog>
+      </main>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

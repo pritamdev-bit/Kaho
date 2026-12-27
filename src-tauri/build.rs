@@ -26,6 +26,9 @@ fn main() {
             "list_input_devices",
             "clear_history",
             "quit_app",
+            "get_platform_info",
+            "check_system",
+            "finish_onboarding",
         ]),
     ))
     .expect("failed to run tauri-build");

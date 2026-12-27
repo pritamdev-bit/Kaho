@@ -56,6 +56,8 @@ pub struct Settings {
     pub history_enabled: bool,
     /// User-defined replacements applied to the final transcript (wrong -> correct).
     pub word_bank: Vec<WordBankEntry>,
+    /// True once the first-run Getting Started wizard has been finished (or skipped).
+    pub onboarding_completed: bool,
 }
 
 impl Default for Settings {
@@ -84,6 +86,7 @@ impl Default for Settings {
             ],
             history_enabled: false,
             word_bank: Vec::new(),
+            onboarding_completed: false,
         }
     }
 }

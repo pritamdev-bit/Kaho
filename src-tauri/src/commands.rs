@@ -4,7 +4,7 @@
 
 use std::sync::atomic::Ordering;
 
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use hinglish_core::models;
@@ -56,7 +56,15 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<Settings, String> {
     ensure_settings_window(&window)?;
-    let settings = settings.validate();
+    let was_onboarded = state
+        .settings
+        .lock()
+        .map(|s| s.onboarding_completed)
+        .unwrap_or(false);
+    let mut settings = settings.validate();
+    // Onboarding is only changed by `finish_onboarding`; saving the Settings form must never
+    // reset it.
+    settings.onboarding_completed = was_onboarded;
     let wayland = state.wayland;
     let parsed_hotkey = crate::hotkey::parse_hotkey(&settings.hotkey)
         .map_err(|e| format!("invalid hotkey: {e}"))?;
@@ -273,6 +281,7 @@ pub fn list_models(
 
 #[tauri::command]
 pub async fn download_model(
+    app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
     id: String,
@@ -297,6 +306,19 @@ pub async fn download_model(
     .await
     .map_err(|e| format!("download task failed: {e}"))?
     .map_err(|e| e.to_string())?;
+    // If the downloaded model is the one currently configured, ask the worker to load it (it
+    // may have failed at startup because the file was missing).
+    let current = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .ok()
+        .map(|s| s.clone());
+    if let Some(current) = current
+        && current.model == spec.id
+    {
+        crate::send_worker(&app, WorkerCommand::ReloadSettings(Box::new(current)));
+    }
     Ok(path.display().to_string())
 }
 
@@ -335,6 +357,58 @@ pub fn quit_app(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_settings_window(&window)?;
     crate::quit(&app);
     Ok(())
+}
+
+#[tauri::command]
+pub fn check_system(
+    window: WebviewWindow,
+    state: State<AppState>,
+) -> Result<crate::system::SystemReport, String> {
+    ensure_settings_window(&window)?;
+    Ok(crate::system::detect(&state.models_dir))
+}
+
+/// Finish (or skip) the first-run Getting Started wizard: persist the chosen model and the
+/// completed flag, then ask the worker to load the model. Allowed even when the model file is
+/// missing so a user who is offline can skip and download from Settings → Models later.
+#[tauri::command]
+pub fn finish_onboarding(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<AppState>,
+    model: String,
+) -> Result<Settings, String> {
+    ensure_settings_window(&window)?;
+    let requested = model.trim();
+    let spec = if requested.is_empty() {
+        models::find_model(crate::state::DEFAULT_MODEL)
+    } else {
+        models::find_model(requested)
+    }
+    .filter(|m| m.kind == models::ModelKind::Whisper)
+    .ok_or_else(|| format!("unknown model id `{model}`"))?;
+    let mut settings = state
+        .settings
+        .lock()
+        .map_err(|_| "settings unavailable".to_string())?
+        .clone();
+    settings.model = spec.id.to_string();
+    settings.onboarding_completed = true;
+    let settings = settings.validate();
+    settings_io::save_settings(&state.settings_path, &settings)
+        .map_err(|e| format!("failed to save settings: {e}"))?;
+    if let Ok(mut slot) = state.settings.lock() {
+        *slot = settings.clone();
+    }
+    if let Ok(mut status) = state.status.lock() {
+        status.model = settings.model.clone();
+        status.model_path = state.models_dir.join(spec.file_name).display().to_string();
+    }
+    crate::send_worker(
+        &app,
+        WorkerCommand::ReloadSettings(Box::new(settings.clone())),
+    );
+    Ok(settings)
 }
 
 #[derive(serde::Serialize)]

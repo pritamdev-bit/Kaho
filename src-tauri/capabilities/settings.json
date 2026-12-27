@@ -13,6 +13,9 @@
     "allow-delete-model",
     "allow-list-input-devices",
     "allow-clear-history",
-    "allow-quit-app"
+    "allow-quit-app",
+    "allow-get-platform-info",
+    "allow-check-system",
+    "allow-finish-onboarding"
   ]
 }

@@ -290,6 +290,8 @@ jobs:
 
           **Linux:** packages are built on Ubuntu 24.04 and need glibc 2.39+ (Ubuntu 24.04+, Fedora 40+, current Arch Linux). X11: single-key push-to-talk works (Right Ctrl default). Wayland: single keys F8/F9/F10/End work via the desktop's GlobalShortcuts portal (KDE Plasma, GNOME 49+, niri); on Sway/Hyprland or GNOME 46 bind `hinglish-voice-agent dictation toggle` to F9 in your desktop settings. Wayland paste needs `wl-clipboard` and uses `wtype` (wlroots/Hyprland/Sway/niri) or the RemoteDesktop portal (KDE/GNOME). The AppImage needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04) or run it with `--appimage-extract-and-run`.
 
+          **First run:** Kaho now opens a Getting Started wizard that checks your system, recommends and downloads the right model, and shows how to dictate. Settings now uses a left sidebar with a dedicated Models page and a "Run setup guide again" button.
+
           **Silence handling:** the Silero VAD model is now downloaded automatically on first use, and post-decode guards reject silence/noise hallucinations such as "nan" or "ja ja ja".
 
           **Arch:** install `kaho-bin-*.pkg.tar.zst` with `sudo pacman -U`, or build from `Kaho_*_x86_64.tar.gz` + `PKGBUILD` with `makepkg`.

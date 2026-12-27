@@ -7,6 +7,7 @@ mod hotkey;
 mod injector;
 mod settings;
 mod state;
+mod system;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 mod worker;
@@ -326,6 +327,8 @@ pub fn run() {
             commands::clear_history,
             commands::quit_app,
             commands::get_platform_info,
+            commands::check_system,
+            commands::finish_onboarding,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

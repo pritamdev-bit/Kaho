@@ -1,70 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-
-type WordBankEntry = { from: string; to: string };
-type AppOverride = { exe: string; mode: string };
-
-type Settings = {
-  hotkey: string;
-  ptt_mode: string;
-  undo_hotkey: string;
-  cancel_hotkey: string;
-  model: string;
-  language: string;
-  max_seconds: number;
-  vad: boolean;
-  vad_threshold: number;
-  input_device: string;
-  output_mode: string;
-  capitalize: boolean;
-  punctuation: boolean;
-  injection_mode: string;
-  paste_delay_ms: number;
-  app_overrides: AppOverride[];
-  blocklist: string[];
-  word_bank: WordBankEntry[];
-};
-
-type DeviceInfo = {
-  name: string;
-  is_default: boolean;
-  sample_rate: number;
-  channels: number;
-  sample_format: string;
-};
-
-type ModelInfo = {
-  id: string;
-  file_name: string;
-  size_mb: number;
-  installed: boolean;
-  licence: string;
-  kind: string;
-  url: string;
-  sha256: string;
-  recommendation: string;
-};
-
-type ModelDownloadProgress = { id: string; downloaded: number; total: number };
-
-type Status = {
-  state: string;
-  message: string;
-  model: string;
-  model_path: string;
-  model_ready: boolean;
-};
-
-type DictationResult = { raw: string; converted: string; final: string };
-
-type PlatformInfo = {
-  os: string;
-  wayland: boolean;
-  effective_hotkey: string;
-  portal_status: string;
-  wtype_available: boolean;
-  wl_copy_available: boolean;
-};
+import { initOnboarding, openOnboarding } from "./onboarding";
+import {
+  MODEL_ORDER,
+  invokeWhenReady,
+  type AppOverride,
+  type DeviceInfo,
+  type DictationResult,
+  type ModelDownloadProgress,
+  type ModelInfo,
+  type PlatformInfo,
+  type Settings,
+  type Status,
+  type SystemReport,
+  type WordBankEntry,
+} from "./types";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -74,9 +24,40 @@ let downloadingId: string | null = null;
 let downloadProgress = 0;
 let deleteArmedId: string | null = null;
 let deleteTimer: number | undefined;
+let systemReport: SystemReport | null = null;
+let currentSettings: Settings | null = null;
+
+const PAGE_META: Record<string, { title: string; subtitle: string }> = {
+  dictation: {
+    title: "Dictation",
+    subtitle: "Choose how Kaho listens, writes and which key starts it.",
+  },
+  models: {
+    title: "Models",
+    subtitle: "Download, switch and manage the local Whisper speech models.",
+  },
+  audio: {
+    title: "Audio & speech",
+    subtitle: "Pick your microphone and tune the silence gate.",
+  },
+  typing: {
+    title: "Typing & apps",
+    subtitle: "Control how text is injected and where Kaho should never type.",
+  },
+  words: {
+    title: "Word bank",
+    subtitle: "Teach Kaho your names, spellings and recurring phrases.",
+  },
+  privacy: {
+    title: "Privacy & data",
+    subtitle: "What Kaho keeps in memory, and how to clear it.",
+  },
+};
 
 function renderStatus(status: Status) {
-  $("status").textContent = `${status.state} — ${status.message} (model: ${status.model})`;
+  const el = $("status");
+  el.textContent = `${status.state} — ${status.message}`;
+  el.title = `Model: ${status.model}${status.model_ready ? " (ready)" : ""}`;
 }
 
 function setSelectWithCustom(select: HTMLSelectElement, value: string) {
@@ -157,49 +138,65 @@ async function refreshDevices(selected?: string) {
   select.value = current;
 }
 
-async function refreshModels(selectedId?: string) {
-  const list = await invoke<ModelInfo[]>("list_models");
-  models = list.filter((m) => m.kind === "whisper");
-  const select = $<HTMLSelectElement>("model");
-  const current = selectedId ?? select.value ?? savedModelId;
-  select.innerHTML = "";
-  for (const m of models) {
-    const opt = document.createElement("option");
-    opt.value = m.id;
-    opt.textContent = `${m.id} (${m.size_mb.toFixed(0)}\u00A0MB)${m.installed ? "" : " — not downloaded"}`;
-    select.appendChild(opt);
-  }
-  if (models.some((m) => m.id === current)) {
-    select.value = current;
-  } else if (models.some((m) => m.id === savedModelId)) {
-    select.value = savedModelId;
-  } else if (models.length > 0) {
-    select.value = models[0].id;
-  }
-  renderModelDialog();
+function modelOrder(id: string): number {
+  const i = MODEL_ORDER.indexOf(id);
+  return i === -1 ? 999 : i;
 }
 
-const MODEL_ORDER = [
-  "apex-hinglish-q8_0",
-  "large-v3-turbo-q8_0",
-  "large-v3-q5_0",
-  "large-v3-turbo-q5_0",
-  "medium-q8_0",
-  "small-q8_0",
-  "base-q8_0",
-  "tiny-q8_0",
-];
+function sortedWhisperModels(): ModelInfo[] {
+  return [...models]
+    .filter((m) => m.kind === "whisper")
+    .sort((a, b) => modelOrder(a.id) - modelOrder(b.id));
+}
 
-function renderModelDialog() {
+function updateModelSummary() {
+  const saved = models.find((m) => m.id === savedModelId);
+  $("dictation-model-name").textContent = savedModelId || "None";
+  if (!saved) {
+    $("dictation-model-hint").textContent = "Choose a model on the Models page.";
+  } else if (saved.installed) {
+    $("dictation-model-hint").textContent = `${saved.size_mb.toFixed(0)} MB · Installed and verified`;
+  } else {
+    $("dictation-model-hint").textContent = `${saved.size_mb.toFixed(0)} MB · Not downloaded — open Models to download it.`;
+  }
+}
+
+function renderRecoBanner() {
+  const banner = $("models-reco");
+  const btn = $<HTMLButtonElement>("download-recommended");
+  if (!systemReport) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  $("models-reco-name").textContent = systemReport.recommended_model;
+  $("models-reco-reason").textContent = systemReport.recommended_reason;
+  const recommended = models.find((m) => m.id === systemReport?.recommended_model);
+  if (!recommended) {
+    btn.hidden = true;
+    return;
+  }
+  btn.hidden = false;
+  if (recommended.installed) {
+    btn.textContent = "Installed";
+    btn.disabled = true;
+  } else if (downloadingId !== null) {
+    btn.textContent = "Downloading…";
+    btn.disabled = true;
+  } else {
+    btn.textContent = `Download ${recommended.size_mb.toFixed(0)} MB`;
+    btn.disabled = false;
+  }
+}
+
+function renderModelList() {
   const list = $<HTMLDivElement>("model-list");
   const select = $<HTMLSelectElement>("model");
   list.innerHTML = "";
   const sorted = [...models].sort((a, b) => {
     if (a.id === savedModelId) return -1;
     if (b.id === savedModelId) return 1;
-    const ia = MODEL_ORDER.indexOf(a.id);
-    const ib = MODEL_ORDER.indexOf(b.id);
-    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    return modelOrder(a.id) - modelOrder(b.id);
   });
   for (const m of sorted) {
     const card = document.createElement("div");
@@ -238,11 +235,11 @@ function renderModelDialog() {
     useBtn.type = "button";
     useBtn.className = "secondary";
     useBtn.textContent = m.id === select.value ? "Selected" : "Use";
-    useBtn.disabled = !m.installed || m.id === select.value;
+    useBtn.disabled = !m.installed || m.id === select.value || downloadingId !== null;
     useBtn.addEventListener("click", () => {
       select.value = m.id;
-      closeModelDialog();
       $("save-result").textContent = "Model selected — click Save Settings to apply.";
+      renderModelList();
     });
 
     const downloadBtn = document.createElement("button");
@@ -278,27 +275,31 @@ function renderModelDialog() {
   }
 }
 
-const modelDialog = $<HTMLDialogElement>("model-dialog");
-
-function closeModelDialog() {
-  if (modelDialog.open) modelDialog.close();
+function setModelStatus(text: string) {
+  $("model-status").textContent = text;
 }
 
 async function downloadModel(id: string) {
   if (downloadingId) return;
   downloadingId = id;
   downloadProgress = 0;
-  $("model-dialog-status").textContent = `Downloading ${id}…`;
-  renderModelDialog();
+  setModelStatus(`Downloading ${id}…`);
+  renderModelList();
+  renderRecoBanner();
   try {
     await invoke<string>("download_model", { id });
-    $("model-dialog-status").textContent = `${id} downloaded — click Use, then Save Settings.`;
+    setModelStatus(
+      savedModelId === id
+        ? `${id} downloaded — Kaho is loading it now.`
+        : `${id} downloaded — click Use, then Save Settings.`,
+    );
   } catch (e) {
-    $("model-dialog-status").textContent = `Download failed: ${String(e)}`;
+    setModelStatus(`Download failed: ${String(e)}`);
   } finally {
     downloadingId = null;
     downloadProgress = 0;
     await refreshModels($<HTMLSelectElement>("model").value);
+    renderRecoBanner();
   }
 }
 
@@ -308,21 +309,55 @@ async function deleteModel(id: string) {
     window.clearTimeout(deleteTimer);
     deleteTimer = window.setTimeout(() => {
       deleteArmedId = null;
-      renderModelDialog();
+      renderModelList();
     }, 3000);
-    renderModelDialog();
+    renderModelList();
     return;
   }
   deleteArmedId = null;
   window.clearTimeout(deleteTimer);
-  $("model-dialog-status").textContent = `Deleting ${id}…`;
+  setModelStatus(`Deleting ${id}…`);
   try {
     await invoke("delete_model", { id });
-    $("model-dialog-status").textContent = `${id} deleted.`;
+    setModelStatus(`${id} deleted.`);
   } catch (e) {
-    $("model-dialog-status").textContent = `Delete failed: ${String(e)}`;
+    setModelStatus(`Delete failed: ${String(e)}`);
   }
   await refreshModels($<HTMLSelectElement>("model").value);
+}
+
+async function refreshModels(selectedId?: string) {
+  const list = await invoke<ModelInfo[]>("list_models");
+  models = list.filter((m) => m.kind === "whisper");
+  const select = $<HTMLSelectElement>("model");
+  const current = selectedId ?? select.value ?? savedModelId;
+  const installed = sortedWhisperModels().filter((m) => m.installed);
+  select.innerHTML = "";
+  if (installed.length === 0) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "No model downloaded yet — download one below";
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    select.appendChild(placeholder);
+  } else {
+    for (const m of installed) {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = `${m.id} (${m.size_mb.toFixed(0)}\u00A0MB)${m.id === savedModelId ? " — active" : ""}`;
+      select.appendChild(opt);
+    }
+    if (installed.some((m) => m.id === current)) {
+      select.value = current;
+    } else if (installed.some((m) => m.id === savedModelId)) {
+      select.value = savedModelId;
+    } else {
+      select.value = installed[0].id;
+    }
+  }
+  updateModelSummary();
+  renderModelList();
+  renderRecoBanner();
 }
 
 function applyPlatform(platform: PlatformInfo) {
@@ -367,11 +402,28 @@ function applyPlatform(platform: PlatformInfo) {
   $<HTMLSelectElement>("cancel-hotkey").disabled = true;
 }
 
-async function load() {
+function showPanel(name: string) {
+  if (!PAGE_META[name]) name = "dictation";
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-item[data-panel]")) {
+    const active = btn.dataset.panel === name;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  }
+  for (const panel of document.querySelectorAll<HTMLElement>(".panel[data-panel]")) {
+    panel.hidden = panel.dataset.panel !== name;
+  }
+  $("page-title").textContent = PAGE_META[name].title;
+  $("page-subtitle").textContent = PAGE_META[name].subtitle;
+  $<HTMLElement>("main").scrollTop = 0;
+}
+
+async function loadSettingsPage() {
   const status = await invoke<Status>("get_status");
   renderStatus(status);
 
   const settings = await invoke<Settings>("get_settings");
+  currentSettings = settings;
   savedModelId = settings.model;
   setSelectWithCustom($<HTMLSelectElement>("hotkey"), settings.hotkey);
   applyPlatform(await invoke<PlatformInfo>("get_platform_info"));
@@ -396,11 +448,58 @@ async function load() {
     .map((e) => (e.to ? `${e.from} = ${e.to}` : `${e.from} =`))
     .join("\n");
 
+  try {
+    systemReport = await invoke<SystemReport>("check_system");
+  } catch {
+    systemReport = null;
+  }
+  $("models-dir").textContent = systemReport?.models_dir ?? "Unavailable";
   await refreshDevices(settings.input_device);
   await refreshModels(settings.model);
 }
 
+async function showSettingsShell() {
+  $("onboarding").hidden = true;
+  $("app-shell").hidden = false;
+  showPanel("dictation");
+  try {
+    await loadSettingsPage();
+  } catch (e) {
+    $("save-result").textContent = `Could not load settings: ${String(e)}`;
+  }
+}
+
+function openSetupGuide() {
+  $("app-shell").hidden = true;
+  $("onboarding").hidden = false;
+  void openOnboarding();
+}
+
+initOnboarding({
+  onDone: async () => {
+    await showSettingsShell();
+  },
+});
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".nav-item[data-panel]")) {
+  btn.addEventListener("click", () => {
+    showPanel(btn.dataset.panel ?? "dictation");
+  });
+}
+for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-goto-panel]")) {
+  btn.addEventListener("click", () => {
+    showPanel(btn.dataset.gotoPanel ?? "dictation");
+  });
+}
+$("open-setup-guide").addEventListener("click", openSetupGuide);
+
 $("save").addEventListener("click", async () => {
+  const selectedModelId = $<HTMLSelectElement>("model").value;
+  if (!models.some((m) => m.id === selectedModelId && m.installed)) {
+    $("save-result").textContent = "Download and install the selected model first.";
+    showPanel("models");
+    return;
+  }
   const saveButton = $<HTMLButtonElement>("save");
   const wordBank = parseWordBank($<HTMLTextAreaElement>("word-bank").value);
   const appOverrides = parseAppOverrides($<HTMLTextAreaElement>("app-overrides").value);
@@ -409,7 +508,7 @@ $("save").addEventListener("click", async () => {
     ptt_mode: $<HTMLSelectElement>("ptt-mode").value,
     undo_hotkey: $<HTMLSelectElement>("undo-hotkey").value.trim(),
     cancel_hotkey: $<HTMLSelectElement>("cancel-hotkey").value.trim(),
-    model: $<HTMLSelectElement>("model").value,
+    model: selectedModelId,
     language: $<HTMLSelectElement>("language").value,
     max_seconds: Number($<HTMLInputElement>("max-seconds").value) || 60,
     vad: $<HTMLInputElement>("vad").checked,
@@ -426,11 +525,13 @@ $("save").addEventListener("click", async () => {
       .map((s) => s.trim())
       .filter(Boolean),
     word_bank: wordBank.entries,
+    onboarding_completed: currentSettings?.onboarding_completed ?? true,
   };
   saveButton.disabled = true;
   saveButton.textContent = "Saving…";
   try {
     const saved = await invoke<Settings>("save_settings", { settings });
+    currentSettings = saved;
     savedModelId = saved.model;
     $("undo-hint").textContent = saved.undo_hotkey;
     $<HTMLTextAreaElement>("word-bank").value = (saved.word_bank ?? [])
@@ -443,7 +544,7 @@ $("save").addEventListener("click", async () => {
     $("save-result").textContent =
       ignored > 0 ? `Saved. ${ignored} line(s) ignored (check formats).` : "Saved.";
     renderStatus(await invoke<Status>("get_status"));
-    renderModelDialog();
+    await refreshModels(saved.model);
   } catch (e) {
     $("save-result").textContent = `Could not save: ${String(e)}`;
   } finally {
@@ -452,17 +553,9 @@ $("save").addEventListener("click", async () => {
   }
 });
 
-$("manage-models").addEventListener("click", () => {
-  $("model-dialog-status").textContent = "";
-  renderModelDialog();
-  modelDialog.showModal();
-});
-$("model-dialog-close").addEventListener("click", closeModelDialog);
-modelDialog.addEventListener("click", (event) => {
-  if (event.target === modelDialog) closeModelDialog();
-});
-modelDialog.addEventListener("close", () => {
-  void refreshModels($<HTMLSelectElement>("model").value);
+$("download-recommended").addEventListener("click", () => {
+  if (!systemReport || downloadingId) return;
+  void downloadModel(systemReport.recommended_model);
 });
 
 $("refresh-devices").addEventListener("click", () => {
@@ -487,7 +580,11 @@ listen<ModelDownloadProgress>("model-download-progress", (event) => {
     `#model-list .model-card[data-model-id="${CSS.escape(p.id)}"] progress`,
   );
   if (bar) bar.value = pct;
-  $("model-dialog-status").textContent = `Downloading ${p.id}… ${pct.toFixed(0)}%`;
+  setModelStatus(
+    pct >= 99.9
+      ? `Verifying ${p.id} (SHA-256)…`
+      : `Downloading ${p.id}… ${pct.toFixed(0)}%`,
+  );
 });
 
 function clearScratchpad() {
@@ -504,7 +601,19 @@ listen<DictationResult>("dictation-result", (event) => {
 listen<Status>("status-changed", (event) => renderStatus(event.payload));
 listen("scratchpad-clear", clearScratchpad);
 
-load().catch((e) => {
+async function boot() {
+  const settings = await invokeWhenReady<Settings>("get_settings");
+  if (settings.onboarding_completed) {
+    await showSettingsShell();
+  } else {
+    openSetupGuide();
+  }
+}
+
+boot().catch((e) => {
+  $("onboarding").hidden = true;
+  $("app-shell").hidden = false;
+  showPanel("dictation");
   $("status").textContent = `Could not load settings: ${String(e)}`;
   $("save-result").textContent = `Could not load settings: ${String(e)}`;
 });

@@ -178,7 +178,10 @@ fn worker_main(
                         while let Ok(cmd) = rx.try_recv() {
                             if let WorkerCommand::ReloadSettings(new_settings) = cmd {
                                 let new_settings = *new_settings;
-                                if engine_affecting_changed(&settings, &new_settings) {
+                                if engine_affecting_changed(&settings, &new_settings)
+                                    || (engine.is_none()
+                                        && model_installed(&new_settings, &models_dir))
+                                {
                                     reload = true;
                                 }
                                 if settings.max_seconds != new_settings.max_seconds
@@ -207,7 +210,8 @@ fn worker_main(
                 {
                     warm = None;
                 }
-                let needs_reload = engine_affecting_changed(&settings, &new_settings);
+                let needs_reload = engine_affecting_changed(&settings, &new_settings)
+                    || (engine.is_none() && model_installed(&new_settings, &models_dir));
                 settings = new_settings;
                 if needs_reload && !is_exiting(&app) {
                     load_and_warm(&app, &settings, &models_dir, &mut engine);
@@ -246,6 +250,13 @@ fn engine_affecting_changed(a: &Settings, b: &Settings) -> bool {
         || a.language != b.language
         || a.vad != b.vad
         || a.vad_threshold != b.vad_threshold
+}
+
+/// True when the configured model file exists (so a worker without a loaded engine can retry
+/// loading, e.g. right after the first-run download finishes).
+fn model_installed(settings: &Settings, models_dir: &Path) -> bool {
+    models::find_model(&settings.model)
+        .is_some_and(|spec| models_dir.join(spec.file_name).is_file())
 }
 
 /// Undo the last dictation by sending Backspaces, but only if the same window is still in front

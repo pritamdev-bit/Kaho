@@ -79,6 +79,21 @@ mod tests {
     fn settings_serializes_word_bank() {
         let json = serde_json::to_string(&Settings::default()).unwrap();
         assert!(json.contains("\"word_bank\":[]"), "{json}");
+        assert!(json.contains("\"onboarding_completed\":false"), "{json}");
+    }
+
+    #[test]
+    fn onboarding_flag_roundtrips_and_defaults_false() {
+        let s = Settings {
+            onboarding_completed: true,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert!(loaded.onboarding_completed);
+        // Older settings files without the field keep onboarding pending.
+        let legacy: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.onboarding_completed);
     }
 
     #[test]

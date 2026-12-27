@@ -40,8 +40,23 @@ uses for your dictation.
 ## What works today
 
 - **Kaho UI** — 3D metallic theme using `#000000` background, `#1B1B1B` panels and `#E1E1E1`
-  silver text/accents. Settings window uses a responsive two-column layout; the pill has a
-  transparent rounded window, a metallic status dot and an animated metallic wave visualizer.
+  silver text/accents. Settings uses a left sidebar (Dictation, Models, Audio & speech, Typing
+  & apps, Word bank, Privacy & data) with one focused panel at a time and Save Settings pinned
+  to the sidebar. The pill has a transparent rounded window, a metallic status dot and an
+  animated metallic wave visualizer.
+- **Getting Started wizard** — on first launch (or Settings → **Run setup guide again**) Kaho
+  opens a three-step wizard instead of the settings page:
+  1. **Welcome** explains local Hinglish dictation.
+  2. **System & model** checks the CPU, RAM, GPU and Vulkan support, recommends a model
+     (`apex-hinglish-q8_0` for Vulkan GPUs, `medium-q8_0` for CPU-only with 8 GB+ RAM,
+     `small-q8_0` for low-memory systems), and automatically downloads the recommended model
+     with live progress (SHA-256 verified). Already-installed models are reused; a
+     **Use a different model** picker allows choosing another model (explicit download). If the
+     download fails, Retry / Skip for now are offered so setup is never a hard block.
+  3. **How to use** shows the active push-to-talk key, how to dictate in any app, undo/cancel
+     shortcuts, toggle mode and privacy. **Finish setup** saves the model and opens Settings;
+     later launches go straight to Settings. (The first run can finish/skip without a model;
+     downloading it later from Settings → Models loads it automatically.)
 - **App icon** — the TR monogram, processed to a transparent rounded square and generated for
   Windows `.ico`, macOS `.icns`, PNGs, Store/Square logos and Android/iOS.
 - **Push-to-talk** - hold **Right Ctrl** (default on Windows and X11), or choose Right Alt,
@@ -72,10 +87,13 @@ uses for your dictation.
   `wrong = correct` (or `wrong -> correct`). Phrases work too (`do tin = 2-3`); leave the right
   side empty to delete a word. Matching is whole-word and case-insensitive, applied to the final
   Roman text; the longest phrase wins at each position and replacements do not chain.
-- **Model manager** — Settings → **Manage Models** opens a dialog with every Whisper model:
+- **Models page** — Settings → **Models** lists every Whisper model right in the main panel:
   size, licence, short SHA-256, hardware recommendation, installed/active badge, and
-  Download / Re-download / Delete with live progress. The active model cannot be deleted until
-  you switch to another model and save. Every download is SHA-256 verified before use.
+  Download / Re-download / Delete with live progress. A recommendation banner for this PC has
+  a one-click **Download recommended** button; the active model dropdown only offers installed
+  models. The active model cannot be deleted until you switch to another model and save. Every
+  download is SHA-256 verified before use, and downloading the currently saved model makes the
+  worker load it automatically.
 - **Undo last dictation** — **Ctrl+Alt+Z** (rebindable) sends Backspaces to remove the last
   injected text, only if the same window is still foreground and the dictation is less than
   60 s old. History is cleared on focus change and on quit. **Clear Last Dictation** in
@@ -120,9 +138,9 @@ uses for your dictation.
 crates/core/    Tauri-free core: audio, models, stt, transliterate, sanitize, state, history,
                 wordbank, script
 crates/bench/   Phase 0a CLI + headless pipeline (hinglish-bench)
-src-tauri/      Tauri v2 shell: tray, shortcuts, hotkey, worker, injector, foreground, debug,
-                commands, capabilities, icons
-src/            Settings + pill frontend (Vite + TypeScript)
+src-tauri/      Tauri v2 shell: tray, shortcuts, hotkey, worker, injector, foreground, system
+                probe, debug, commands, capabilities, icons
+src/            Settings + Getting Started wizard + pill frontend (Vite + TypeScript)
 public/         Static UI assets (icon-128.png)
 scripts/        build-vulkan.ps1 (bench), build-app.ps1 (app), build-installer.ps1 (bundles),
                 e2e-*.ps1 (automated tests), leak-test.ps1 (100-dictation leak protocol)
@@ -143,7 +161,10 @@ npm run build           # builds dist/ (settings + pill pages)
 .\target\release\hinglish-voice-agent.exe
 ```
 
-- The settings window opens; closing it hides it to the tray (tray menu: Settings / Quit).
+- First launch opens the **Getting Started** wizard; after finishing (or skipping) the
+  Settings window opens. Closing the window hides it to the tray (tray menu: Settings / Quit).
+  `onboarding_completed` is persisted in `settings.json`; older settings files see the wizard
+  once after upgrading.
 - Hold **Right Ctrl** (default), speak Hinglish, release. The pill shows Listening →
   Transcribing → Typing, then the Roman text is typed into the focused window.
 - **Ctrl+Alt+Esc** cancels a recording/transcription (the chord is only registered while a
@@ -180,6 +201,7 @@ npm run build           # builds dist/ (settings + pill pages)
 | Blocked apps | keepass, 1password, bitwarden | Case-insensitive substring match |
 | Last dictation | memory-only | Undo buffer; cleared on focus change/hide/quit |
 | Word bank | empty | `wrong = correct` pairs, up to 500 entries |
+| Onboarding | pending | Set by the Getting Started wizard; **Run setup guide again** replays it |
 
 ### Word bank example
 
@@ -205,7 +227,7 @@ hindi = Hindi
 ## Automated tests
 
 ```powershell
-# Unit/integration tests: core (65), bench (8), src-tauri (9)
+# Unit/integration tests: core (69), bench (8), src-tauri (13) = 90 tests
 cargo test --release --workspace
 
 # Full GUI path without speaking: launches a WinForms text box, starts the app with

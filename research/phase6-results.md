@@ -615,3 +615,107 @@ the ubuntu-24.04 CI job compiles and tests the real Linux code.
 Not yet verified: a real Wayland session smoke test (KDE Plasma/GNOME/Hyprland/Sway/niri),
 portal consent dialogs, RemoteDesktop paste, and GNOME 46 manual custom-shortcut setup.
 Wayland foreground-window checks, undo/cancel shortcuts and clipboard restore remain open.
+
+## 14. Getting Started wizard and sidebar Settings (2026-12-28)
+
+### 14.1 First-run Getting Started wizard
+
+First launch (settings file missing `onboarding_completed`, including existing v0.1/v0.2
+settings files, which get the wizard once after upgrading) now opens a three-step wizard in the
+settings window instead of the settings form:
+
+1. **Welcome** - explains local Hinglish dictation and asks the user to check their system.
+2. **System & model** - new `check_system` command (`src-tauri/src/system.rs`) probes the
+   machine:
+   - Windows: CPU name from the registry, `GlobalMemoryStatusEx` for RAM, display-adapter
+     class subkeys (`0000`..`0007`, preferring the adapter with the largest dedicated memory,
+     so laptops with an iGPU + dedicated GPU pick the dedicated one), `LoadLibraryW("vulkan-1.dll")`
+     for Vulkan loader availability.
+   - Linux: `/proc/cpuinfo`, `/proc/meminfo`, `/sys/class/drm/card*/device/vendor` and standard
+     `libvulkan.so.1` paths (also `LD_LIBRARY_PATH`).
+   - Recommendation rules (pure, unit-tested): Vulkan + >= 4 GB RAM (or unknown RAM) ->
+     `apex-hinglish-q8_0`; Vulkan + < 4 GB RAM -> `small-q8_0`; no Vulkan + >= 8 GB RAM ->
+     `medium-q8_0`; otherwise `small-q8_0`.
+   - The wizard shows System / CPU / Memory / Graphics cards with the recommendation and reason.
+   - On a fresh machine the recommended model downloads automatically with the existing
+     `download_model` progress events, byte counts and SHA-256 verification. If a model is
+     already installed (for example replaying the guide), it is reused without downloading.
+   - **Use a different model** opens a picker of all Whisper models; selecting an uninstalled
+     model shows an explicit download button. Download failure shows Retry and Skip for now
+     (Skip finishes setup with the model missing; Settings -> Models then offers the
+     recommendation with a one-click Download button).
+3. **How to use** - shows the effective push-to-talk key (Windows/X11 `Right Ctrl`, Wayland
+   `F9`), a 3-step dictate/release/settings walkthrough, undo/cancel shortcuts (hidden on
+   Wayland with a portal/CLI hint), toggle mode and privacy.
+
+`finish_onboarding` persists `onboarding_completed: true` and the chosen model in
+`settings.json`, updates `AppState`, and sends `WorkerCommand::ReloadSettings` so the worker
+loads the model immediately. `save_settings` preserves the existing `onboarding_completed` flag
+so editing Settings can never reset onboarding. **Run setup guide again** in the sidebar
+replays the wizard (already-installed models are reused; saving keeps onboarding complete).
+The Settings schema gains `onboarding_completed` (default `false`) and `src-tauri/Cargo.toml`
+adds the `Win32_System_Registry`, `Win32_System_SystemInformation` and
+`Win32_System_LibraryLoader` windows-sys features.
+
+Worker reload: `ReloadSettings` (and the post-session drain) now also retries
+`load_and_warm` when the engine is `None` and the configured model file exists. `download_model`
+sends a reload when the downloaded model is the currently configured one, so a model that was
+missing at startup loads as soon as its download completes.
+
+Startup race found and fixed: the settings webview can begin invoking commands before Tauri's
+setup hook has called `app.manage(AppState)` ("state not managed for field `state` on command
+`get_settings`"). The frontend now retries commands that fail with "state not managed" for up
+to 3 s (`invokeWhenReady`), so the first screen never shows a spurious load error.
+
+### 14.2 Sidebar Settings
+
+`index.html`, `src/main.ts`, `src/onboarding.ts`, `src/types.ts` and `src/styles.css` were
+restructured:
+
+- Left sidebar: logo + status chip, six nav items (**Dictation**, **Models**, **Audio &
+  speech**, **Typing & apps**, **Word bank**, **Privacy & data**), Save Settings + save result,
+  and **Run setup guide again**. The right side shows one panel at a time with a page title,
+  subtitle and scrollable content.
+- The old model-manager `<dialog>` was removed. **Models** is a full panel with a
+  recommendation banner (one-click **Download recommended**), an active-model dropdown limited
+  to installed models, and all model cards with Download / Re-download / Delete and live
+  progress; the models folder path is shown.
+- **Dictation** keeps push-to-talk, activation, undo/cancel shortcuts, language, output, max
+  recording, capitalization/punctuation, and an active-model summary with **Manage models**.
+- **Audio & speech** holds microphone + VAD threshold + VAD toggle with the silence/VAD
+  explanation; **Typing & apps** holds injection mode, paste delay, blocklist and per-app
+  overrides; **Word bank** has the full-height word list; **Privacy & data** holds the privacy
+  note, Clear Last Dictation and the scratchpad.
+- Settings window default size is now 1120x840 (min 860x620) to fit the sidebar.
+- `build.rs` app manifest and `capabilities/settings.json` now include `get_platform_info`
+  (previously missing), `check_system` and `finish_onboarding`.
+
+### 14.3 Validation
+
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  and `cargo test --locked --workspace` pass on Windows: 69 core + 8 bench + 13 src-tauri = **90
+  tests** (new: 3 system recommendation tests, 2 onboarding serialization tests). Linux
+  `system.rs` module was type-checked/clippy'd in a scratch crate; CI compiles the real Linux
+  code on `ubuntu-24.04`.
+- `npm run build` (tsc + Vite) passes; `actionlint` passes on both workflows.
+- Release exe UI verified through WebView2 CDP + screenshots on this machine:
+  - Fresh `{}` settings opened the Welcome wizard (not Settings). System check reported
+    Windows/x86_64, AMD Ryzen 5 7535HS (12 logical cores), 15.2 GB RAM, NVIDIA GeForce RTX 2050,
+    Vulkan available; recommended `apex-hinglish-q8_0`.
+  - With a temp empty models dir, the recommended model download started automatically:
+    at 3.5 s it showed "Downloading apex-hinglish-q8_0... 3% - 24.7 MB of 833.7 MB", with the
+    model picker/Back/Continue disabled.
+  - With `apex` already installed (hardlink) the wizard showed Installed & verified without
+    downloading; selecting `tiny-q8_0` downloaded and verified 42 MB in 8.0 s, then Finish
+    saved `model: "tiny-q8_0"`, `onboarding_completed: true`, and the worker loaded tiny ("Idle
+    - Ready").
+  - **Run setup guide again** replayed Welcome -> System & model (Installed) -> How to use ->
+    Finish and returned to Settings with `saveResult` empty.
+  - Download-failure path (models dir under a file): error panel appeared with Retry and Skip
+    for now; Skip saved onboarding completed with the model missing, Settings showed the
+    worker's model-missing error and Models showed **Download 834 MB**.
+  - Changing model in Settings -> Models to `large-v3-turbo-q8_0` + Save Settings persisted
+    `onboarding_completed: true` and reloaded the worker to "Idle - Ready".
+  - Default E2E `scripts/e2e-test.ps1` PASS (worker/typing path unchanged).
+- Linux and Wayland UI flows were not run locally (Windows-only machine); `ubuntu-24.04` CI
+  compiles/tests the Linux backend. Real Linux X11/Wayland GUI checks remain open.
