@@ -25,6 +25,9 @@ pub enum InjectError {
     TestTargetMismatch(String),
     Clipboard(String),
     Enigo(String),
+    /// Wayland paste failed (e.g. no wtype and the RemoteDesktop portal was denied).
+    #[cfg(target_os = "linux")]
+    Wayland(String),
 }
 
 impl InjectError {
@@ -39,6 +42,8 @@ impl InjectError {
             InjectError::TestTargetMismatch(exe) => format!("Test target mismatch: {exe}"),
             InjectError::Clipboard(e) => format!("Clipboard: {e}"),
             InjectError::Enigo(e) => format!("Typing failed: {e}"),
+            #[cfg(target_os = "linux")]
+            InjectError::Wayland(e) => e.clone(),
         }
     }
 }
@@ -64,6 +69,13 @@ pub fn inject(
 ) -> Result<(), InjectError> {
     if text.is_empty() {
         return Err(InjectError::Empty);
+    }
+
+    // Wayland: no global key state / XTEST injection. Copy with wl-copy and send Ctrl+V via
+    // wtype (wlroots/niri) or the RemoteDesktop portal (KDE/GNOME).
+    #[cfg(target_os = "linux")]
+    if crate::wayland::is_wayland() {
+        return crate::wayland::paste_text(text, paste_delay_ms);
     }
 
     // 1. Foreground process blocklist + UIPI pre-check.

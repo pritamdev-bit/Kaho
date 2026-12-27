@@ -326,6 +326,8 @@ fn cmd_pipeline(args: PipelineArgs, models_dir: &Path) -> Result<()> {
 
     let mut engine = SttEngine::new(config)?;
     let transcript = engine.transcribe(&samples)?;
+    let audio_rms = audio::rms(&samples);
+    let likely_hallucination = transcript.is_likely_hallucination(audio_rms);
     let converter = Converter::new();
     let roman = converter.convert(&transcript.text);
     let final_text = sanitize::sanitize(&roman);
@@ -335,13 +337,17 @@ fn cmd_pipeline(args: PipelineArgs, models_dir: &Path) -> Result<()> {
             "model": args.model,
             "source": source,
             "audio_duration_s": transcript.audio_duration_s,
+            "audio_rms": audio_rms,
             "vad_segments": transcript.vad_segments,
+            "vad_speech_s": transcript.vad_speech_s,
             "elapsed_ms": transcript.elapsed_ms,
             "rtf": transcript.rtf,
+            "segments": transcript.segments,
             "raw": transcript.text,
             "roman": roman,
             "final": final_text,
-            "injectable": !final_text.is_empty(),
+            "likely_hallucination": likely_hallucination,
+            "injectable": !final_text.is_empty() && !likely_hallucination,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {

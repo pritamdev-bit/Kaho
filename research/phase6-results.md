@@ -533,3 +533,85 @@ Linux. It is now implemented for Linux X11 sessions.
 Shipped in **v0.1.1** (version bumped in `Cargo.toml`, `src-tauri/Cargo.toml`, `Cargo.lock`,
 `package.json`, `package-lock.json` and `src-tauri/tauri.conf.json`); the `v0.1.1` tag rebuilds
 all Windows and Linux packages with the Linux X11 single-key PTT fix.
+
+## 13. Wayland support and silence-hallucination fix (2026-12-28)
+
+### 13.1 Silence hallucinations ("nan", "ja ja ja")
+
+Root cause: the app never downloaded the Silero VAD model (`ggml-silero-v6.2.0.bin`). The
+Model Manager UI filters to Whisper models, and `load_engine` silently skipped VAD when the
+file was missing, so Whisper decoded silence directly. Reproduced with the bench harness:
+`silence_01/02/03.wav` and synthetic noise with `--no-vad` all produced `"nan"` (and `"n"`),
+while the same files with VAD produced `vad_segments=0` and empty text.
+
+Fixes:
+
+- `worker.rs` `load_engine` now auto-downloads the pinned Silero VAD model (885 KB, SHA-256
+  verified, 15 s timeout via new `models::download_model_with_timeout`) when `vad` is enabled.
+- `engine_affecting_changed` now also reloads the engine when `vad_threshold` changes.
+- Near-silence RMS gate in `transcribe_and_inject` (`rms < 0.002` → "No speech detected").
+- `stt.rs` drops decoded segments where `no_speech_prob > 0.6 && avg_token_prob < 0.4`
+  (whisper.cpp's no-speech rule) and adds `Transcript::is_likely_hallucination(audio_rms)`:
+  repeated-token loops ("ja ja ja") on quiet/short audio, lone "nan"/"n" on quiet/short audio
+  or when VAD is unavailable, and low-confidence short outputs. `Transcript` now also records
+  `vad_speech_s` (total speech duration from Silero VAD).
+- Bench JSON now includes `audio_rms`, `vad_speech_s`, `segments`, `likely_hallucination` and
+  `injectable` for diagnostics.
+
+Validation with the Vulkan bench build (Apex q8_0):
+
+| Input | VAD | raw | rms | vad_segments | likely_hallucination | injectable |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| `silence_01.wav` | off | `nan` | 0.0000 | – | true | false |
+| `silence_01.wav` | on | `` | 0.0000 | 0 | false | false |
+| `noise_0.060.wav` (white noise) | off | `nan` | 0.0600 | – | true | false |
+| `noise_0.060.wav` | on | `` | 0.0600 | 0 | false | false |
+| `my_test.wav` | on/off | `Kal morning das baje meeting hai.` | 0.1025 | 1 | false | true |
+| `long_01.wav` | on/off | `Kal subah nau baje se ...` | 0.0751 | 2 | false | true |
+
+Unit tests in `stt.rs` cover the hallucination guard; 69 core tests pass.
+
+### 13.2 Wayland support (F-keys, portals, CLI)
+
+- `src-tauri/src/wayland.rs` (Linux only, `zbus` 5 + `x11rb` already in the dependency graph):
+  - session detection via non-empty `WAYLAND_DISPLAY`;
+  - `effective_hotkey`: modifier-only keys (Right Ctrl/Right Alt/...) fall back to **F9** on
+    Wayland; F8/F9/F10/End/Pause and combos are supported;
+  - `portal_trigger`: converts Kaho hotkeys to XDG shortcuts-spec triggers (`F9`,
+    `CTRL+ALT+space`, ...);
+  - GlobalShortcuts portal: creates a session, binds `dictation` with the preferred trigger,
+    listens for `Activated`/`Deactivated` on a dedicated D-Bus connection and calls
+    `ptt_pressed`/`ptt_released`; status is exposed to Settings; changing the hotkey closes the
+    old session and rebinds;
+  - Wayland paste: `wl-copy` + Ctrl+V via `wtype -M ctrl -k v -m ctrl` (wlroots/Hyprland/Sway/
+    niri) or the RemoteDesktop portal (`CreateSession`/`SelectDevices` with keyboard +
+    `persist_mode=2`/`Start`/`NotifyKeyboardKeycode` for Ctrl+V, evdev keycodes 29/47), with a
+    persisted restore token in `$XDG_DATA_HOME/kaho/remote-desktop-token` (0600); falls back to
+    "Copied to clipboard — press Ctrl+V".
+- `src-tauri/src/cli.rs`: owner-only Unix socket (`$XDG_RUNTIME_DIR/kaho.sock`, 0600) and CLI
+  commands `hinglish-voice-agent dictation start|stop|toggle|cancel`; `main.rs` handles the CLI
+  before starting Tauri; `WorkerCommand::ToggleRecording` starts when idle and stops when
+  recording. Works on X11 too.
+- `lib.rs`: on Wayland skips X11 global-shortcut grabs and the polling thread, starts the CLI
+  listener and the GlobalShortcuts portal; `CancelGuard` is a no-op on Wayland; quit closes
+  portal sessions and removes the socket.
+- `commands.rs`: `save_settings` rejects modifier-only hotkeys on Wayland, updates state and
+  rebinds the portal; new `get_platform_info` command returns OS, Wayland flag, effective
+  hotkey, portal status and `wtype`/`wl-copy` availability.
+- `injector.rs`: on Wayland `inject()` delegates to `wayland::paste_text`; new
+  `InjectError::Wayland` (Linux only).
+- `hotkey.rs`/`foreground.rs`: added `End` (VK_END / XK_End) and `is_modifier_only`.
+- Settings UI (`index.html`, `src/main.ts`): on Wayland the PTT select offers F9 (default),
+  F8, F10, End, Pause and Ctrl+Alt+Space; shows portal status and desktop-specific binding
+  hints; disables the X11-only undo/cancel selects.
+- Packaging: `wl-clipboard` added to deb/rpm/pacman depends; `wtype` added as deb/rpm
+  recommends and pacman optdepends.
+
+Validation: `wayland.rs` was type-checked and clippy'd (`-D warnings`) in a scratch crate on
+Windows against zbus 5.19.0 (2 unit tests pass); Windows `cargo clippy --workspace
+--all-targets --locked -- -D warnings` and `cargo test --locked --workspace` (86 tests) pass;
+the ubuntu-24.04 CI job compiles and tests the real Linux code.
+
+Not yet verified: a real Wayland session smoke test (KDE Plasma/GNOME/Hyprland/Sway/niri),
+portal consent dialogs, RemoteDesktop paste, and GNOME 46 manual custom-shortcut setup.
+Wayland foreground-window checks, undo/cancel shortcuts and clipboard restore remain open.

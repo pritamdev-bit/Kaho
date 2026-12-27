@@ -173,6 +173,7 @@ mod imp {
     const XK_SUPER_R: Keysym = 0xffec;
     const XK_ISO_LEVEL3_SHIFT: Keysym = 0xfe03;
     const XK_PAUSE: Keysym = 0xff13;
+    const XK_END: Keysym = 0xff57;
     const XK_F7: Keysym = 0xffc4;
     const XK_F8: Keysym = 0xffc5;
     const XK_F9: Keysym = 0xffc6;
@@ -206,6 +207,7 @@ mod imp {
                 XK_META_R,
             ], // VK_MENU
             0x13 => &[XK_PAUSE],                   // VK_PAUSE
+            0x23 => &[XK_END],                     // VK_END
             0x5B => &[XK_SUPER_L],                 // VK_LWIN
             0x5C => &[XK_SUPER_R],                 // VK_RWIN
             0x76 => &[XK_F7],                      // VK_F7
@@ -372,6 +374,7 @@ mod imp {
             assert_eq!(keysyms_for_vk(0xA3), &[XK_CONTROL_R][..]);
             assert_eq!(keysyms_for_vk(0x77), &[XK_F8][..]);
             assert_eq!(keysyms_for_vk(0x78), &[XK_F9][..]);
+            assert_eq!(keysyms_for_vk(0x23), &[XK_END][..]);
             assert!(keysyms_for_vk(0xA5).contains(&XK_ALT_R));
             assert!(keysyms_for_vk(0xA5).contains(&XK_ISO_LEVEL3_SHIFT));
             assert!(keysyms_for_vk(0xFFFF).is_empty());

@@ -223,6 +223,9 @@ pub struct ModelDownloadProgress {
 pub enum WorkerCommand {
     StartRecording,
     StopAndTranscribe,
+    /// Start when idle, stop and transcribe when recording (used by the CLI `dictation toggle`).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    ToggleRecording,
     Cancel,
     UndoLast,
     ReloadSettings(Box<Settings>),
@@ -254,4 +257,8 @@ pub struct AppState {
     pub pill_generation: AtomicU64,
     pub models_dir: PathBuf,
     pub settings_path: PathBuf,
+    /// True when running in a Linux Wayland session (global shortcuts/paste use portals + CLI).
+    pub wayland: bool,
+    /// Human-readable status of the Wayland GlobalShortcuts portal binding.
+    pub portal_status: Mutex<String>,
 }

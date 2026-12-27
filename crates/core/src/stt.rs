@@ -136,6 +136,8 @@ pub struct Transcript {
     /// Number of speech segments found by the standalone Silero VAD gate, if VAD is enabled.
     /// `Some(0)` means the recording was rejected as non-speech and `full()` was never called.
     pub vad_segments: Option<usize>,
+    /// Total speech duration reported by the standalone Silero VAD gate, in seconds.
+    pub vad_speech_s: Option<f64>,
 }
 
 impl Transcript {
@@ -151,6 +153,54 @@ impl Transcript {
             .iter()
             .map(|s| s.avg_token_prob)
             .fold(1.0f32, f32::min)
+    }
+
+    /// Heuristic guard against Whisper hallucinations on silence or background noise
+    /// (for example "nan", "n" or repeated "ja ja ja" loops).
+    ///
+    /// Whisper sometimes emits confident-looking short text for non-speech audio, especially
+    /// when the Silero VAD gate is unavailable or noise slips past it. This combines the
+    /// audio energy, VAD speech duration, token confidence and repetition shape to reject
+    /// those outputs without dropping normal short utterances.
+    pub fn is_likely_hallucination(&self, audio_rms: f32) -> bool {
+        let text = self.text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let tokens: Vec<String> = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase())
+            .collect();
+        if tokens.is_empty() {
+            return true;
+        }
+        let speech_s = self.vad_speech_s.unwrap_or(self.audio_duration_s);
+        let low_energy = audio_rms < 0.01;
+
+        // Repetition loop ("ja ja ja", "na na na", "the the the", ...) on quiet/short audio.
+        if tokens.len() >= 3 {
+            let first = &tokens[0];
+            if tokens.iter().all(|t| t == first) && (low_energy || speech_s < 0.5) {
+                return true;
+            }
+        }
+
+        // Known silence/noise artifacts: a lone "nan"/"n" on quiet or very short audio, or
+        // whenever the VAD gate is disabled/unavailable (Whisper emits this on noise).
+        if tokens.len() == 1
+            && matches!(tokens[0].as_str(), "nan" | "n")
+            && (low_energy || speech_s < 0.4 || self.vad_segments.is_none())
+        {
+            return true;
+        }
+
+        // Low-confidence short output that Whisper itself considers likely non-speech.
+        if tokens.len() <= 2 && self.max_no_speech_prob() > 0.5 && self.min_avg_token_prob() < 0.4 {
+            return true;
+        }
+
+        false
     }
 }
 
@@ -258,10 +308,21 @@ impl SttEngine {
         // Standalone VAD gate: reject non-speech before decoding. whisper.cpp's built-in VAD
         // still decodes the original audio when it finds no speech segments, which hallucinates.
         let mut vad_segments = None;
+        let mut vad_speech_s = None;
         if let Some(vad) = &mut self.vad {
             let segments = vad.ctx.segments_from_samples(vad.params, samples)?;
             let count = segments.num_segments().max(0) as usize;
+            let mut speech_s = 0.0f64;
+            for i in 0..count as i32 {
+                if let Some(seg) = segments.get_segment(i) {
+                    let dur = (seg.end - seg.start) as f64 / 100.0;
+                    if dur.is_finite() && dur > 0.0 {
+                        speech_s += dur;
+                    }
+                }
+            }
             vad_segments = Some(count);
+            vad_speech_s = Some(speech_s);
             if count == 0 {
                 let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
                 return Ok(Transcript {
@@ -277,6 +338,7 @@ impl SttEngine {
                     language: self.config.language.clone(),
                     whisper_cpp_version: whisper_cpp_version(),
                     vad_segments,
+                    vad_speech_s,
                 });
             }
         }
@@ -302,13 +364,20 @@ impl SttEngine {
                 }
             }
             let avg_token_prob = if count > 0 { sum / count as f32 } else { 0.0 };
+            let no_speech_prob = seg.no_speech_probability();
+            // Drop segments Whisper itself considers non-speech (same rule as whisper.cpp's
+            // default no_speech_thold=0.6 + logprob_thold=-1.0, approximated with the mean
+            // token probability). This removes hallucinations that slip past VAD.
+            if no_speech_prob > 0.6 && avg_token_prob < 0.4 {
+                continue;
+            }
             text.push_str(&seg_text);
             segments.push(SegmentInfo {
                 index: i as i32,
                 start_cs: seg.start_timestamp(),
                 end_cs: seg.end_timestamp(),
                 text: seg_text,
-                no_speech_prob: seg.no_speech_probability(),
+                no_speech_prob,
                 avg_token_prob,
                 n_tokens,
             });
@@ -328,6 +397,7 @@ impl SttEngine {
             language: self.config.language.clone(),
             whisper_cpp_version: whisper_cpp_version(),
             vad_segments,
+            vad_speech_s,
         })
     }
 }
@@ -404,4 +474,73 @@ fn build_template(config: &SttConfig) -> FullParams<'static, 'static> {
     }
 
     params
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transcript(text: &str, segments: Vec<SegmentInfo>, vad_speech_s: Option<f64>) -> Transcript {
+        Transcript {
+            text: text.to_string(),
+            segments,
+            elapsed_ms: 10.0,
+            audio_duration_s: 3.0,
+            rtf: 0.01,
+            language: "hi".to_string(),
+            whisper_cpp_version: "test",
+            vad_segments: vad_speech_s.map(|_| 1),
+            vad_speech_s,
+        }
+    }
+
+    fn seg(no_speech_prob: f32, avg_token_prob: f32) -> SegmentInfo {
+        SegmentInfo {
+            index: 0,
+            start_cs: 0,
+            end_cs: 100,
+            text: "x".to_string(),
+            no_speech_prob,
+            avg_token_prob,
+            n_tokens: 1,
+        }
+    }
+
+    #[test]
+    fn rejects_nan_on_silence() {
+        let t = transcript("nan", vec![seg(0.9, 0.2)], Some(0.0));
+        assert!(t.is_likely_hallucination(0.0008));
+        let t = transcript("n", vec![seg(0.9, 0.2)], None);
+        assert!(t.is_likely_hallucination(0.0004));
+    }
+
+    #[test]
+    fn rejects_repeated_loop_on_quiet_or_short_audio() {
+        let t = transcript("ja ja ja", vec![seg(0.2, 0.8)], Some(0.3));
+        assert!(t.is_likely_hallucination(0.005));
+        let t = transcript("ja ja ja", vec![seg(0.2, 0.8)], Some(0.3));
+        assert!(t.is_likely_hallucination(0.05));
+    }
+
+    #[test]
+    fn keeps_real_speech_and_short_words() {
+        let t = transcript(
+            "Kal morning das baje meeting hai.",
+            vec![seg(0.05, 0.9)],
+            Some(2.5),
+        );
+        assert!(!t.is_likely_hallucination(0.08));
+        let t = transcript("haan", vec![seg(0.1, 0.8)], Some(0.5));
+        assert!(!t.is_likely_hallucination(0.05));
+        let t = transcript("ja ja ja", vec![seg(0.1, 0.9)], Some(1.0));
+        assert!(!t.is_likely_hallucination(0.08));
+    }
+
+    #[test]
+    fn rejects_low_confidence_short_output() {
+        let t = transcript("thank you", vec![seg(0.8, 0.2)], Some(1.0));
+        assert!(t.is_likely_hallucination(0.05));
+        let t = transcript("", vec![], None);
+        assert!(!t.is_likely_hallucination(0.0));
+    }
 }

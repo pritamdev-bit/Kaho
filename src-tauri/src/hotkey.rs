@@ -25,6 +25,13 @@ pub const VK_F8: u16 = 0x77;
 pub const VK_F9: u16 = 0x78;
 pub const VK_F10: u16 = 0x79;
 pub const VK_PAUSE: u16 = 0x13;
+pub const VK_END: u16 = 0x23;
+
+/// True for keys that only act as modifiers (Ctrl/Alt/Shift/Win). Wayland shortcut portals and
+/// compositor keybindings cannot register a modifier on its own.
+pub fn is_modifier_only(vk: u16) -> bool {
+    matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
+}
 
 /// Parse a hotkey string into a combo or a single held key.
 ///
@@ -50,6 +57,7 @@ pub fn parse_hotkey(input: &str) -> Result<PttKey, String> {
         "f9" => Some(VK_F9),
         "f10" => Some(VK_F10),
         "pause" | "break" => Some(VK_PAUSE),
+        "end" => Some(VK_END),
         _ => None,
     };
     if let Some(vk) = single {
@@ -77,6 +85,11 @@ mod tests {
         );
         assert_eq!(parse_hotkey("F8").unwrap(), PttKey::Single(VK_F8));
         assert_eq!(parse_hotkey("RightAlt").unwrap(), PttKey::Single(VK_RMENU));
+        assert_eq!(parse_hotkey("End").unwrap(), PttKey::Single(VK_END));
+        assert!(is_modifier_only(VK_RCONTROL));
+        assert!(is_modifier_only(VK_RMENU));
+        assert!(!is_modifier_only(VK_F9));
+        assert!(!is_modifier_only(VK_END));
     }
 
     #[test]

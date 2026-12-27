@@ -57,6 +57,15 @@ type Status = {
 
 type DictationResult = { raw: string; converted: string; final: string };
 
+type PlatformInfo = {
+  os: string;
+  wayland: boolean;
+  effective_hotkey: string;
+  portal_status: string;
+  wtype_available: boolean;
+  wl_copy_available: boolean;
+};
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let models: ModelInfo[] = [];
@@ -316,6 +325,48 @@ async function deleteModel(id: string) {
   await refreshModels($<HTMLSelectElement>("model").value);
 }
 
+function applyPlatform(platform: PlatformInfo) {
+  const hotkeySelect = $<HTMLSelectElement>("hotkey");
+  const hint = $("wayland-hint");
+  if (!platform.wayland) {
+    hint.hidden = true;
+    return;
+  }
+  const waylandOptions: [string, string][] = [
+    ["F9", "F9 (default)"],
+    ["F8", "F8"],
+    ["F10", "F10"],
+    ["End", "End"],
+    ["Pause", "Pause"],
+    ["Ctrl+Alt+Space", "Ctrl + Alt + Space"],
+  ];
+  hotkeySelect.innerHTML = "";
+  for (const [value, label] of waylandOptions) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label;
+    hotkeySelect.appendChild(opt);
+  }
+  const effective = platform.effective_hotkey;
+  if (!Array.from(hotkeySelect.options).some((o) => o.value === effective)) {
+    const opt = document.createElement("option");
+    opt.value = effective;
+    opt.textContent = effective;
+    hotkeySelect.appendChild(opt);
+  }
+  hotkeySelect.value = effective;
+  const paste = platform.wl_copy_available
+    ? platform.wtype_available
+      ? "Paste uses wl-clipboard + wtype (or the RemoteDesktop portal)."
+      : "Paste uses wl-clipboard + the RemoteDesktop portal (install wtype on wlroots/Hyprland/Sway/niri)."
+    : "Install wl-clipboard for pasting on Wayland.";
+  hint.textContent =
+    `Wayland shortcut: ${platform.portal_status}. Single keys F8/F9/F10/End work via the desktop's GlobalShortcuts portal (KDE Plasma, GNOME 49+, niri). On Sway/Hyprland or GNOME 46, bind \`hinglish-voice-agent dictation toggle\` to F9 in your desktop settings. ${paste}`;
+  hint.hidden = false;
+  $<HTMLSelectElement>("undo-hotkey").disabled = true;
+  $<HTMLSelectElement>("cancel-hotkey").disabled = true;
+}
+
 async function load() {
   const status = await invoke<Status>("get_status");
   renderStatus(status);
@@ -323,6 +374,7 @@ async function load() {
   const settings = await invoke<Settings>("get_settings");
   savedModelId = settings.model;
   setSelectWithCustom($<HTMLSelectElement>("hotkey"), settings.hotkey);
+  applyPlatform(await invoke<PlatformInfo>("get_platform_info"));
   $<HTMLSelectElement>("ptt-mode").value = settings.ptt_mode ?? "hold";
   setSelectWithCustom($<HTMLSelectElement>("undo-hotkey"), settings.undo_hotkey);
   setSelectWithCustom($<HTMLSelectElement>("cancel-hotkey"), settings.cancel_hotkey);

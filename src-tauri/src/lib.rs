@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub mod cli;
 mod commands;
 mod debug;
 mod foreground;
@@ -5,6 +7,8 @@ mod hotkey;
 mod injector;
 mod settings;
 mod state;
+#[cfg(target_os = "linux")]
+pub mod wayland;
 mod worker;
 
 use std::path::PathBuf;
@@ -80,6 +84,11 @@ fn cleanup_and_exit(app: tauri::AppHandle) {
         }
     }
     clear_history(&app);
+    #[cfg(target_os = "linux")]
+    {
+        crate::cli::remove_socket();
+        crate::wayland::shutdown();
+    }
     crate::debug::log("quit: exiting");
     app.exit(0);
 }
@@ -94,7 +103,8 @@ impl CancelGuard {
     pub(crate) fn activate(app: &tauri::AppHandle) -> Self {
         let guard = Self { app: app.clone() };
         let state = app.state::<AppState>();
-        if state.exit_requested.load(Ordering::SeqCst) {
+        if state.exit_requested.load(Ordering::SeqCst) || state.wayland {
+            // Wayland has no X11 global shortcut grabs; use `dictation cancel` via CLI instead.
             return guard;
         }
         let already_active = state
@@ -224,7 +234,7 @@ fn spawn_ptt_poll(app: tauri::AppHandle) {
         });
 }
 
-fn send_worker(app: &tauri::AppHandle, cmd: WorkerCommand) {
+pub(crate) fn send_worker(app: &tauri::AppHandle, cmd: WorkerCommand) {
     let state = app.state::<AppState>();
     if let Ok(tx_guard) = state.worker_tx.lock()
         && let Some(tx) = tx_guard.as_ref()
@@ -315,6 +325,7 @@ pub fn run() {
             commands::list_input_devices,
             commands::clear_history,
             commands::quit_app,
+            commands::get_platform_info,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -355,7 +366,26 @@ pub fn run() {
                 }
             }
             let settings = settings.validate();
-            let ptt_binding = hotkey::parse_hotkey(&settings.hotkey).unwrap_or_else(|_| {
+            #[cfg(target_os = "linux")]
+            let on_wayland = wayland::is_wayland();
+            #[cfg(not(target_os = "linux"))]
+            let on_wayland = false;
+            #[cfg(target_os = "linux")]
+            let effective_hotkey = if on_wayland {
+                let effective = wayland::effective_hotkey(&settings.hotkey);
+                if effective != settings.hotkey {
+                    crate::debug::log(&format!(
+                        "wayland: hotkey `{}` is modifier-only; using `{effective}`",
+                        settings.hotkey
+                    ));
+                }
+                effective
+            } else {
+                settings.hotkey.clone()
+            };
+            #[cfg(not(target_os = "linux"))]
+            let effective_hotkey = settings.hotkey.clone();
+            let ptt_binding = hotkey::parse_hotkey(&effective_hotkey).unwrap_or_else(|_| {
                 hotkey::parse_hotkey(state::DEFAULT_HOTKEY).expect("default hotkey must parse")
             });
             let undo: Shortcut = settings.undo_hotkey.parse().unwrap_or_else(|_| {
@@ -397,6 +427,12 @@ pub fn run() {
                 pill_generation: AtomicU64::new(0),
                 models_dir: models_dir.clone(),
                 settings_path,
+                wayland: on_wayland,
+                portal_status: Mutex::new(if on_wayland {
+                    "starting…".to_string()
+                } else {
+                    "n/a".to_string()
+                }),
             });
 
             // Tray icon: Settings / Quit.
@@ -426,18 +462,24 @@ pub fn run() {
 
             // Register global shortcuts: PTT combo (if the binding is a combo) + undo. Single-key
             // PTT bindings are watched by the polling thread; the cancel chord is only registered
-            // while recording/transcribing (see CancelGuard).
-            let gs = app.global_shortcut();
-            if let hotkey::PttKey::Combo(shortcut) = ptt_binding
-                && let Err(e) = gs.register(shortcut)
-            {
-                eprintln!("failed to register PTT shortcut `{}`: {e}", settings.hotkey);
-            }
-            if let Err(e) = gs.register(undo) {
-                eprintln!(
-                    "failed to register undo shortcut `{}`: {e}",
-                    settings.undo_hotkey
-                );
+            // while recording/transcribing (see CancelGuard). On Wayland the global-shortcut
+            // plugin is X11-only, so the GlobalShortcuts portal / CLI commands are used instead.
+            if !on_wayland {
+                let gs = app.global_shortcut();
+                if let hotkey::PttKey::Combo(shortcut) = ptt_binding
+                    && let Err(e) = gs.register(shortcut)
+                {
+                    eprintln!(
+                        "failed to register PTT shortcut `{}`: {e}",
+                        effective_hotkey
+                    );
+                }
+                if let Err(e) = gs.register(undo) {
+                    eprintln!(
+                        "failed to register undo shortcut `{}`: {e}",
+                        settings.undo_hotkey
+                    );
+                }
             }
 
             // Pill: click-through, fully transparent webview background (otherwise Windows
@@ -460,8 +502,32 @@ pub fn run() {
                 }
             }
 
-            // Watch single-key PTT bindings (e.g. hold Right Ctrl) and start the worker.
+            // Local CLI control socket (`dictation start|stop|toggle|cancel`) for desktop
+            // keybindings, especially on Wayland desktops without a GlobalShortcuts portal.
+            #[cfg(target_os = "linux")]
+            cli::start_listener(handle.clone());
+
+            // Watch single-key PTT bindings on X11/Windows; on Wayland bind the shortcut through
+            // the GlobalShortcuts portal (or fall back to the CLI commands).
+            #[cfg(target_os = "linux")]
+            if on_wayland {
+                match wayland::portal_trigger(&effective_hotkey) {
+                    Some(trigger) => wayland::start_shortcut_portal(handle.clone(), trigger),
+                    None => {
+                        crate::debug::log(&format!(
+                            "wayland: hotkey `{effective_hotkey}` has no portal trigger; bind `hinglish-voice-agent dictation toggle` in your desktop settings"
+                        ));
+                        if let Ok(mut slot) = app.state::<AppState>().portal_status.lock() {
+                            *slot = "no portal trigger for this hotkey".to_string();
+                        }
+                    }
+                }
+            } else {
+                spawn_ptt_poll(handle.clone());
+            }
+            #[cfg(not(target_os = "linux"))]
             spawn_ptt_poll(handle.clone());
+
             let worker_handle = worker::spawn(handle, rx, models_dir, settings);
             if let Ok(mut slot) = app.state::<AppState>().worker_handle.lock() {
                 *slot = worker_handle;

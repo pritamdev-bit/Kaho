@@ -57,8 +57,19 @@ pub fn save_settings(
 ) -> Result<Settings, String> {
     ensure_settings_window(&window)?;
     let settings = settings.validate();
-    let new_binding = crate::hotkey::parse_hotkey(&settings.hotkey)
+    let wayland = state.wayland;
+    let parsed_hotkey = crate::hotkey::parse_hotkey(&settings.hotkey)
         .map_err(|e| format!("invalid hotkey: {e}"))?;
+    if wayland
+        && let PttKey::Single(vk) = parsed_hotkey
+        && crate::hotkey::is_modifier_only(vk)
+    {
+        return Err(
+            "Right Ctrl / Right Alt are modifier-only and cannot be used on Wayland; choose F8, F9, F10, End or a combo"
+                .to_string(),
+        );
+    }
+    let new_binding = parsed_hotkey;
     let new_undo: Shortcut = settings
         .undo_hotkey
         .parse()
@@ -90,6 +101,44 @@ pub fn save_settings(
         .lock()
         .map_err(|_| "state unavailable".to_string())?;
     let cancel_active = old_active_cancel.is_some();
+
+    if wayland {
+        // Wayland has no X11 global shortcut grabs: update state and rebind the portal shortcut
+        // when the effective binding changes.
+        if let Ok(mut slot) = state.ptt_binding.lock() {
+            *slot = new_binding;
+        }
+        if let Ok(mut slot) = state.undo_shortcut.lock() {
+            *slot = new_undo;
+        }
+        if let Ok(mut slot) = state.cancel_shortcut.lock() {
+            *slot = new_cancel;
+        }
+        state
+            .ptt_toggle
+            .store(settings.ptt_mode == "toggle", Ordering::SeqCst);
+        #[cfg(target_os = "linux")]
+        if new_binding != old_binding {
+            match crate::wayland::portal_trigger(&settings.hotkey) {
+                Some(trigger) => crate::wayland::rebind_shortcut(&app, trigger),
+                None => crate::debug::log(&format!(
+                    "wayland: hotkey `{}` has no portal trigger",
+                    settings.hotkey
+                )),
+            }
+        }
+        settings_io::save_settings(&state.settings_path, &settings)
+            .map_err(|e| format!("failed to save settings: {e}"))?;
+        if let Ok(mut slot) = state.settings.lock() {
+            *slot = settings.clone();
+        }
+        if let Ok(tx_guard) = state.worker_tx.lock()
+            && let Some(tx) = tx_guard.as_ref()
+        {
+            let _ = tx.try_send(WorkerCommand::ReloadSettings(Box::new(settings.clone())));
+        }
+        return Ok(settings);
+    }
 
     // The cancel chord is only registered while a recording/transcribing session is active;
     // undo and the PTT combo are always registered.
@@ -286,4 +335,59 @@ pub fn quit_app(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_settings_window(&window)?;
     crate::quit(&app);
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct PlatformInfo {
+    pub os: String,
+    pub wayland: bool,
+    pub effective_hotkey: String,
+    pub portal_status: String,
+    pub wtype_available: bool,
+    pub wl_copy_available: bool,
+}
+
+#[tauri::command]
+pub fn get_platform_info(
+    window: WebviewWindow,
+    state: State<AppState>,
+) -> Result<PlatformInfo, String> {
+    ensure_settings_window(&window)?;
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "settings unavailable".to_string())?;
+    let wayland = state.wayland;
+    #[cfg(target_os = "linux")]
+    let effective_hotkey = if wayland {
+        crate::wayland::effective_hotkey(&settings.hotkey)
+    } else {
+        settings.hotkey.clone()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let effective_hotkey = settings.hotkey.clone();
+    let portal_status = state
+        .portal_status
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    let (wtype_available, wl_copy_available) = if wayland {
+        (
+            crate::wayland::command_in_path("wtype"),
+            crate::wayland::command_in_path("wl-copy"),
+        )
+    } else {
+        (false, false)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (wtype_available, wl_copy_available) = (false, false);
+    Ok(PlatformInfo {
+        os: std::env::consts::OS.to_string(),
+        wayland,
+        effective_hotkey,
+        portal_status,
+        wtype_available,
+        wl_copy_available,
+    })
 }

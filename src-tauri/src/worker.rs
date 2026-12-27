@@ -156,7 +156,7 @@ fn worker_main(
 
     loop {
         match rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(WorkerCommand::StartRecording) => {
+            Ok(WorkerCommand::StartRecording) | Ok(WorkerCommand::ToggleRecording) => {
                 if is_exiting(&app) {
                     break;
                 }
@@ -242,7 +242,10 @@ fn worker_main(
 }
 
 fn engine_affecting_changed(a: &Settings, b: &Settings) -> bool {
-    a.model != b.model || a.language != b.language || a.vad != b.vad
+    a.model != b.model
+        || a.language != b.language
+        || a.vad != b.vad
+        || a.vad_threshold != b.vad_threshold
 }
 
 /// Undo the last dictation by sending Backspaces, but only if the same window is still in front
@@ -372,8 +375,23 @@ fn load_engine(settings: &Settings, models_dir: &Path) -> Result<SttEngine, Stri
     if settings.vad
         && let Some(vad_spec) = models::find_model("silero-v6.2.0")
     {
-        let vad_path = models_dir.join(vad_spec.file_name);
-        if vad_path.is_file() {
+        // The Silero VAD model is tiny (~885 KB) and is required for the silence gate. Download
+        // it automatically on first use (SHA-256 verified) instead of silently running without
+        // VAD, which makes Whisper hallucinate "nan"/"ja ja ja" on silence. A short timeout keeps
+        // startup responsive when offline; the post-decode guards still apply without VAD.
+        let vad_path = match models::download_model_with_timeout(
+            vad_spec,
+            models_dir,
+            Duration::from_secs(15),
+            |_, _| {},
+        ) {
+            Ok(path) => Some(path),
+            Err(e) => {
+                crate::debug::log(&format!("VAD model unavailable: {e}"));
+                None
+            }
+        };
+        if let Some(vad_path) = vad_path {
             let mut vad = VadConfig::new(vad_path);
             vad.threshold = settings.vad_threshold;
             config.vad = Some(vad);
@@ -441,7 +459,7 @@ fn record_session(
                 Err(RecvTimeoutError::Disconnected) => return SessionEnd::Exit,
             };
             match cmd {
-                Some(WorkerCommand::StopAndTranscribe) => {
+                Some(WorkerCommand::StopAndTranscribe) | Some(WorkerCommand::ToggleRecording) => {
                     match hinglish_core::audio::read_wav_16k_mono(path) {
                         Ok(samples) => {
                             let duration_s = samples.len() as f64 / 16_000.0;
@@ -537,7 +555,7 @@ fn record_session(
     let mut warm_invalid = false;
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(WorkerCommand::StopAndTranscribe) => {
+            Ok(WorkerCommand::StopAndTranscribe) | Ok(WorkerCommand::ToggleRecording) => {
                 if let Some(r) = rec.take() {
                     // Short hangover after the key release so the last syllable is not clipped
                     // (plan review §3: 200-300 ms; VAD trims any trailing silence).
@@ -689,6 +707,20 @@ fn transcribe_and_inject(
         return;
     };
 
+    let audio_rms = hinglish_core::audio::rms(&audio.samples);
+    // Near-silence guard: even without VAD, never send digital silence / a very quiet room to
+    // Whisper, which hallucinates short text ("nan", "ja ja ja", ...) on silent input.
+    if audio_rms < 0.002 {
+        crate::debug::log(&format!(
+            "silence rejected before transcription: audio={:.2}s rms={:.4}",
+            audio.duration_s, audio_rms
+        ));
+        set_status(app, "Idle", "No speech detected", true);
+        emit_pill(app, "idle", "No speech detected", 0.0);
+        hide_pill_later(app);
+        return;
+    }
+
     emit_pill(app, "transcribing", "Transcribing…", 0.0);
     set_status(app, "Transcribing", "Transcribing…", true);
 
@@ -720,16 +752,33 @@ fn transcribe_and_inject(
         return;
     }
     crate::debug::log(&format!(
-        "transcribed: audio={:.2}s rms={:.4} vad={:?} raw_chars={} elapsed_ms={:.0}",
+        "transcribed: audio={:.2}s rms={:.4} vad={:?} vad_speech_s={:?} no_speech={:.2} token_prob={:.2} raw_chars={} elapsed_ms={:.0}",
         audio.duration_s,
-        hinglish_core::audio::rms(&audio.samples),
+        audio_rms,
         transcript.vad_segments,
+        transcript.vad_speech_s,
+        transcript.max_no_speech_prob(),
+        transcript.min_avg_token_prob(),
         transcript.text.chars().count(),
         transcript.elapsed_ms
     ));
     crate::debug::log_text(&format!("raw: {}", transcript.text));
 
     if transcript.text.trim().is_empty() {
+        set_status(app, "Idle", "No speech detected", true);
+        emit_pill(app, "idle", "No speech detected", 0.0);
+        hide_pill_later(app);
+        return;
+    }
+    if transcript.is_likely_hallucination(audio_rms) {
+        crate::debug::log(&format!(
+            "hallucination rejected: raw_chars={} rms={:.4} vad_speech_s={:?} no_speech={:.2} token_prob={:.2}",
+            transcript.text.chars().count(),
+            audio_rms,
+            transcript.vad_speech_s,
+            transcript.max_no_speech_prob(),
+            transcript.min_avg_token_prob()
+        ));
         set_status(app, "Idle", "No speech detected", true);
         emit_pill(app, "idle", "No speech detected", 0.0);
         hide_pill_later(app);

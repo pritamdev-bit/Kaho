@@ -1,6 +1,6 @@
 [package]
 name = "hinglish-voice-agent"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"
@@ -46,6 +46,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Ole",
 ] }
 
-# X11 keyboard-map polling for single-key push-to-talk on Linux (X11 sessions).
+# Linux: X11 keyboard-map polling for single-key push-to-talk, and D-Bus portals for Wayland
+# (GlobalShortcuts for the shortcut, RemoteDesktop for pasting).
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.13"
+zbus = "5"

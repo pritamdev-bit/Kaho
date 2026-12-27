@@ -219,6 +219,17 @@ pub fn verify_file(path: &Path, spec: &ModelSpec) -> Result<(), ModelError> {
 pub fn download_model(
     spec: &ModelSpec,
     dir: &Path,
+    progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, ModelError> {
+    download_model_with_timeout(spec, dir, Duration::from_secs(60 * 60), progress)
+}
+
+/// Like [`download_model`], but with a custom overall timeout (used for the small VAD model
+/// auto-download so startup does not hang when offline).
+pub fn download_model_with_timeout(
+    spec: &ModelSpec,
+    dir: &Path,
+    timeout: Duration,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, ModelError> {
     if spec.sha256.is_empty() {
@@ -240,7 +251,8 @@ pub fn download_model(
     let config = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(5)
-        .timeout_global(Some(Duration::from_secs(60 * 60)))
+        .timeout_global(Some(timeout))
+        .timeout_per_call(Some(timeout))
         .build();
     let agent: ureq::Agent = config.into();
 

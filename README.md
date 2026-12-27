@@ -44,18 +44,26 @@ uses for your dictation.
   transparent rounded window, a metallic status dot and an animated metallic wave visualizer.
 - **App icon** — the TR monogram, processed to a transparent rounded square and generated for
   Windows `.ico`, macOS `.icns`, PNGs, Store/Square logos and Android/iOS.
-- **Push-to-talk** - hold **Right Ctrl** (default), or choose Right Alt, F8, F9 or
-  Ctrl+Alt+Space in Settings. Single keys are polled with `GetAsyncKeyState` on Windows and
-  X11 `QueryKeymap` on Linux (X11 sessions) — `RegisterHotKey`/X11 grabs cannot register a
-  modifier alone without consuming it — and are not consumed. **Activation → Toggle** makes
-  PTT press-once-to-start / press-again-to-stop for the whole session (hold remains the
-  default). In toggle mode the pill shows **Listening.** until the second press.
+- **Push-to-talk** - hold **Right Ctrl** (default on Windows and X11), or choose Right Alt,
+  F8, F9, F10, End, Pause or Ctrl+Alt+Space in Settings. Single keys are polled with
+  `GetAsyncKeyState` on Windows and X11 `QueryKeymap` on Linux X11 — `RegisterHotKey`/X11
+  grabs cannot register a modifier alone without consuming it — and are not consumed. On
+  **Wayland** modifier-only keys are not available; Kaho uses a single non-modifier key
+  (**F9** default, or F8/F10/End/Pause) through the desktop's GlobalShortcuts portal, or the
+  `hinglish-voice-agent dictation toggle` CLI command bound in your desktop settings.
+  **Activation → Toggle** makes PTT press-once-to-start / press-again-to-stop for the whole
+  session (hold remains the default). In toggle mode the pill shows **Listening.** until the
+  second press.
 - **Cancel chord** - **Ctrl+Alt+Esc** (rebindable) cancels recording or a queued
   transcription, either while the key is held or during toggle mode. It is registered with
   the OS only while a session is recording/transcribing and unregistered on every exit path
   (normal finish, cancel, error, quit); it is not reserved while idle.
 - **Local Whisper** — default `apex-hinglish-q8_0` (Oriserve Whisper-Hindi2Hinglish-Apex, Roman
   Hinglish output, correct English spellings); `large-v3-turbo-q8_0` + converter is selectable.
+- **Silence handling** — the small Silero VAD model (~885 KB) is downloaded automatically on
+  first use (SHA-256 verified), so silence is rejected before Whisper runs. Even without VAD,
+  a near-silence RMS gate, Whisper's `no_speech_prob`/token-confidence filter and a
+  repeated-token/known-artifact guard reject hallucinations such as "nan" or "ja ja ja".
 - **Warm microphone** — the input stream is opened ahead of time and kept warm for up to
   2 minutes after the app starts or the last dictation, so Bluetooth headsets do not lose the
   first word(s) to startup latency. Audio is discarded while idle. If a fresh stream is needed,
@@ -332,20 +340,39 @@ makepkg --nodeps --noconfirm   # -> kaho-bin-<ver>-1-x86_64.pkg.tar.zst
 Runtime dependencies are declared in `src-tauri/tauri.conf.json` (`bundle.linux.*`):
 
 - `.deb`: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64 | libgtk-3-0`, `libayatana-appindicator3-1`,
-  `libasound2t64 | libasound2`, `libvulkan1`, `librsvg2-2`
-- `.rpm`: `webkit2gtk4.1`, `gtk3`, `libappindicator-gtk3`, `alsa-lib`, `vulkan-loader`, `librsvg2`
+  `libasound2t64 | libasound2`, `libvulkan1`, `librsvg2-2`, `wl-clipboard` (recommends `wtype`)
+- `.rpm`: `webkit2gtk4.1`, `gtk3`, `libappindicator-gtk3`, `alsa-lib`, `vulkan-loader`,
+  `librsvg2`, `wl-clipboard` (recommends `wtype`)
 - pacman: `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator`, `alsa-lib`,
-  `vulkan-icd-loader`, `librsvg` (plus a Vulkan ICD such as `vulkan-intel`, `vulkan-radeon`,
-  `vulkan-nouveau` or `nvidia-utils` for GPU inference)
+  `vulkan-icd-loader`, `librsvg`, `wl-clipboard` (optdepends `wtype`; plus a Vulkan ICD such as
+  `vulkan-intel`, `vulkan-radeon`, `vulkan-nouveau` or `nvidia-utils` for GPU inference)
+
+For local Wayland runs, install `wl-clipboard` and `wtype` (`sudo apt install wl-clipboard wtype`).
 
 Linux notes:
 
-- Single-key PTT works on Linux **X11** sessions (Right Ctrl default, polled via X11
-  `QueryKeymap`), as well as combo bindings. Global shortcuts and key-state polling are
-  X11-only for now: on **Wayland** (the default on many distros) use an X11 session; Wayland
-  support is future work.
+- **X11:** single-key PTT works with Right Ctrl (default), Right Alt, F8/F9/F10, End, Pause
+  or combos, polled via X11 `QueryKeymap`; typing uses XTEST.
+- **Wayland:** modifier-only keys (Right Ctrl/Right Alt) cannot be registered by Wayland
+  shortcut systems, so Kaho uses a single non-modifier key — **F9** by default (F8/F10/End/
+  Pause also work) — through the desktop's **GlobalShortcuts portal** (KDE Plasma, GNOME 49+,
+  niri). On Sway, Hyprland or GNOME 46 (Ubuntu 24.04), bind the CLI command in your desktop
+  settings instead:
+  - Sway: `bindsym F9 exec hinglish-voice-agent dictation start` and
+    `bindsym --release F9 exec hinglish-voice-agent dictation stop` (hold), or
+    `bindsym F9 exec hinglish-voice-agent dictation toggle`.
+  - Hyprland: `bind = , F9, global, kaho:dictation` (portal) or
+    `bind = , F9, exec, hinglish-voice-agent dictation toggle`.
+  - GNOME 46 and older: Settings → Keyboard → Custom Shortcuts with
+    `hinglish-voice-agent dictation toggle` bound to F9.
+  - Other commands: `dictation start`, `dictation stop`, `dictation cancel`.
+  - Wayland paste copies the transcript with `wl-clipboard` (`wl-copy`) and sends Ctrl+V via
+    `wtype` (wlroots/Hyprland/Sway/niri) or the RemoteDesktop portal (KDE/GNOME; first paste
+    asks permission). Install `wl-clipboard` (a package dependency) and `wtype` (recommended).
+    The transcript stays on the clipboard after pasting.
 - Foreground-window checks (blocklist, elevated-window refusal, per-app overrides and
-  same-window undo) are still Windows-only and are skipped on Linux.
+  same-window undo) are still Windows-only and are skipped on Linux; undo/cancel shortcuts
+  are X11/Windows-only (use `dictation cancel` on Wayland).
 - The AppImage needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` on 22.04) or run it
   with `--appimage-extract-and-run`.
 - Packages built on Ubuntu 24.04 require glibc 2.39+ (Ubuntu 24.04+, Fedora 40+, current Arch).
@@ -384,11 +411,13 @@ numbers are in [`research/phase6-results.md`](research/phase6-results.md):
   seeded parts of the converter dictionaries and word bank. A fresh held-out phrase set is
   still needed for an unbiased release number.
 - **Other platforms / clean VM:** Linux packages (AppImage, `.deb`, `.rpm`, Arch) are built by
-  the release workflow, but a real Linux X11 GUI smoke test and an Arch install test have not
-  been run yet; macOS is deferred. The Windows installer has not been tested on a clean VM.
-  Single-key PTT polling works on Windows and Linux X11; Wayland is not supported yet
-  (global shortcuts and key-state polling need a Wayland/portal implementation), and
-  foreground-window checks remain Windows-only.
+  the release workflow, but a real Linux X11/Wayland GUI smoke test and an Arch install test
+  have not been run yet; macOS is deferred. The Windows installer has not been tested on a
+  clean VM. Linux X11 supports single-key PTT; Wayland supports single non-modifier keys
+  (F8/F9/F10/End/Pause) via the GlobalShortcuts portal or the `dictation` CLI commands, with
+  paste via `wl-clipboard` + `wtype`/RemoteDesktop portal. Wayland foreground-window checks,
+  undo/cancel shortcuts and clipboard restore remain limited, and foreground checks are
+  Windows-only.
 - **`cargo audit`:** 1 vulnerability + 3 unmaintained warnings in the Linux-only `zbus` D-Bus
   stack pulled by `tauri-plugin-single-instance` 2.5.5; not compiled on Windows and no fixed
   upstream plugin release exists yet (2.5.5 and 3.0.0-alpha.3 still require `zbus ^5.9`).
