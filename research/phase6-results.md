@@ -789,3 +789,7 @@ earlier `RUSTSEC-2026-0724` (patched in `^5.19.1`). `.cargo/audit.toml` now igno
 three unmaintained-crate warnings (`RUSTSEC-2026-0370` zvariant, `-0371` zbus_names, `-0372`
 zvariant_derive); `cargo audit` exits 0 with only the non-fatal yanked `field-offset` warning
 reported. Shipped in v0.3.1.
+
+Shipped in **v0.3.1** (`46bf19b`, tag `v0.3.1`): release workflow passed (CI gate, Ubuntu
+AppImage/deb/rpm/pacman, Arch `.pkg.tar.zst`, Windows NSIS+MSI, release). Downloaded NSIS
+installer hash matches `SHA256SUMS.txt` (`ed4c5b10...f1234c`).
