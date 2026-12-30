@@ -12,6 +12,7 @@
     "allow-download-model",
     "allow-delete-model",
     "allow-list-input-devices",
+    "allow-set-input-device",
     "allow-clear-history",
     "allow-quit-app",
     "allow-get-platform-info",

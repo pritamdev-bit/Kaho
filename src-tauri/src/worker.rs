@@ -55,22 +55,28 @@ fn open_recorder(settings: &Settings, paused: bool) -> Result<Recorder, AudioErr
     } else {
         Some(device)
     };
-    let result = if paused {
-        Recorder::open_paused(device, max_seconds)
-    } else {
-        Recorder::start(device, max_seconds)
+    let try_open = |device: Option<&str>| {
+        if paused {
+            Recorder::open_paused(device, max_seconds)
+        } else {
+            Recorder::start(device, max_seconds)
+        }
     };
-    match result {
-        Ok(rec) => Ok(rec),
+    match try_open(device) {
+        Ok(rec) => {
+            crate::debug::log(&format!("input device opened: {}", rec.device_name()));
+            Ok(rec)
+        }
         Err(AudioError::DeviceNotFound(name)) => {
             crate::debug::log(&format!(
                 "input device `{name}` not found; falling back to the system default"
             ));
-            if paused {
-                Recorder::open_paused(None, max_seconds)
-            } else {
-                Recorder::start(None, max_seconds)
-            }
+            let rec = try_open(None)?;
+            crate::debug::log(&format!(
+                "input device opened (system default fallback): {}",
+                rec.device_name()
+            ));
+            Ok(rec)
         }
         Err(e) => Err(e),
     }
@@ -175,6 +181,7 @@ fn worker_main(
                         // transcribing or injecting, so a press during that window cannot start
                         // a stale recording. Settings reloads are still applied.
                         let mut reload = reload;
+                        let mut input_changed = false;
                         while let Ok(cmd) = rx.try_recv() {
                             if let WorkerCommand::ReloadSettings(new_settings) = cmd {
                                 let new_settings = *new_settings;
@@ -184,9 +191,11 @@ fn worker_main(
                                 {
                                     reload = true;
                                 }
-                                if settings.max_seconds != new_settings.max_seconds
-                                    || settings.input_device != new_settings.input_device
-                                {
+                                if settings.input_device != new_settings.input_device {
+                                    input_changed = true;
+                                    warm = None;
+                                }
+                                if settings.max_seconds != new_settings.max_seconds {
                                     warm = None;
                                 }
                                 settings = new_settings;
@@ -199,15 +208,18 @@ fn worker_main(
                         if reload {
                             load_and_warm(&app, &settings, &models_dir, &mut engine);
                         }
+                        if input_changed && test_wav.is_none() && engine.is_some() {
+                            warm = open_warm_mic(&settings);
+                        }
                     }
                     SessionEnd::Exit => break,
                 }
             }
             Ok(WorkerCommand::ReloadSettings(new_settings)) => {
                 let new_settings = *new_settings;
-                if settings.max_seconds != new_settings.max_seconds
-                    || settings.input_device != new_settings.input_device
-                {
+                let input_changed = settings.input_device != new_settings.input_device;
+                if settings.max_seconds != new_settings.max_seconds || input_changed {
+                    // Close the old capture stream before opening the new device.
                     warm = None;
                 }
                 let needs_reload = engine_affecting_changed(&settings, &new_settings)
@@ -215,6 +227,11 @@ fn worker_main(
                 settings = new_settings;
                 if needs_reload && !is_exiting(&app) {
                     load_and_warm(&app, &settings, &models_dir, &mut engine);
+                }
+                if input_changed && test_wav.is_none() && engine.is_some() && !is_exiting(&app) {
+                    // Apply the new microphone immediately so the next dictation uses it and
+                    // the debug log shows the device that was actually opened.
+                    warm = open_warm_mic(&settings);
                 }
             }
             Ok(WorkerCommand::UndoLast) => {

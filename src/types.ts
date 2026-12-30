@@ -26,6 +26,7 @@ export type Settings = {
 };
 
 export type DeviceInfo = {
+  id: string;
   name: string;
   is_default: boolean;
   sample_rate: number;

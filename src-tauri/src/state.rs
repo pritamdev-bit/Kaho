@@ -125,7 +125,8 @@ impl Settings {
         } else {
             0.5
         };
-        self.input_device = self.input_device.trim().chars().take(200).collect();
+        // Stores a stable cpal device id (e.g. `wasapi:{...}`) or a legacy display name.
+        self.input_device = self.input_device.trim().chars().take(512).collect();
         if self.injection_mode != "type" && self.injection_mode != "paste" {
             self.injection_mode = "type".to_string();
         }

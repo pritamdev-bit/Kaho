@@ -101,9 +101,13 @@ uses for your dictation.
 - **Output options** — Output: Roman Hinglish (default) or Devanagari (keeps the model's raw
   script; use `large-v3-turbo-q8_0` for Devanagari). Capitalize and Punctuation toggles apply
   to the final text.
-- **Microphone picker & VAD threshold** — choose an input device (falls back to the system
-  default if the selected device is missing) and tune the Silero VAD speech threshold
-  (0.1–0.9, default 0.5).
+- **Microphone picker & VAD threshold** — choose an input device under Settings → Audio &
+  speech; the choice applies immediately (no Save Settings needed), is stored as the stable
+  cpal device id so duplicate/similar device names cannot collide, and the worker closes its
+  warm stream and reopens the selected device. Legacy name-based settings migrate on load.
+  If the selected device is unplugged, Kaho falls back to the system default and logs the
+  actual opened device. The Silero VAD speech threshold (0.1–0.9, default 0.5) is on the same
+  page.
 - **Per-app injection overrides** — one per line in Settings, e.g. `winword.exe = paste`;
   matching is case-insensitive on the foreground executable and overrides the global mode.
 - **Clipboard paste fallback** — Injection → Mode → Clipboard paste uses raw Win32 clipboard
@@ -227,7 +231,7 @@ hindi = Hindi
 ## Automated tests
 
 ```powershell
-# Unit/integration tests: core (69), bench (8), src-tauri (13) = 90 tests
+# Unit/integration tests: core (70), bench (8), src-tauri (13) = 91 tests
 cargo test --release --workspace
 
 # Full GUI path without speaking: launches a WinForms text box, starts the app with
@@ -415,8 +419,9 @@ Linux notes:
   `SHA256SUMS.txt`; the tag must match `src-tauri/tauri.conf.json`'s version. (GitHub renames
   the hidden `.SRCINFO` release asset to `default.SRCINFO`; rename it back for AUR use.)
 - All third-party actions are pinned by commit SHA.
-- `cargo audit` reads `.cargo/audit.toml`, which ignores the four accepted Linux-only `zbus`
-  advisories (see Known gaps); any new advisory fails CI.
+- `cargo audit` reads `.cargo/audit.toml`, which accepts only the three unmaintained-crate
+  warnings in the Linux-only `zbus` 5.x stack (`zbus`/`zvariant` vulnerabilities are fixed in
+  5.19.2 / 5.15.2); any new advisory fails CI.
 - Windows installers produced by CI are **unsigned** (no Authenticode certificate), same as
   the local build.
 
@@ -440,11 +445,13 @@ numbers are in [`research/phase6-results.md`](research/phase6-results.md):
   paste via `wl-clipboard` + `wtype`/RemoteDesktop portal. Wayland foreground-window checks,
   undo/cancel shortcuts and clipboard restore remain limited, and foreground checks are
   Windows-only.
-- **`cargo audit`:** 1 vulnerability + 3 unmaintained warnings in the Linux-only `zbus` D-Bus
-  stack pulled by `tauri-plugin-single-instance` 2.5.5; not compiled on Windows and no fixed
-  upstream plugin release exists yet (2.5.5 and 3.0.0-alpha.3 still require `zbus ^5.9`).
-  They are accepted and documented in `.cargo/audit.toml` (details and mitigation in
-  `research/phase6-results.md` §5); remove the ignores when the plugin moves to `zbus` 6.x.
+- **`cargo audit`:** the 2026-12 zbus/zvariant vulnerabilities are fixed by `zbus 5.19.2` and
+  `zvariant 5.15.2` (now locked). Only three unmaintained-crate warnings remain in the
+  Linux-only `zbus` 5.x stack pulled by `tauri-plugin-single-instance` 2.5.5; they are not
+  compiled on Windows and no fixed upstream plugin release exists yet (2.5.5 and
+  3.0.0-alpha.3 still require `zbus ^5.9`). They are accepted and documented in
+  `.cargo/audit.toml` (details and mitigation in `research/phase6-results.md` §5 and §15);
+  remove the ignores when the plugin moves to `zbus` 6.x.
 - **whisper.cpp pin:** vendored 1.8.3 via `whisper-rs-sys` 0.15.0; bump when `whisper-rs`
   updates (tracked in `plan.md` §10).
 - **Optional later:** local LLM spelling/punctuation, streaming partial transcription, voice

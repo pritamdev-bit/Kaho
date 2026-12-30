@@ -396,12 +396,13 @@ Tauri's pacman target emits `Kaho_<ver>_x86_64.tar.gz`, `PKGBUILD` and `.SRCINFO
 
 ### 11.4 cargo audit configuration
 
-`.cargo/audit.toml` ignores the four advisories already reviewed in §5, all in the Linux-only
-`zbus` 5.x stack via `tauri-plugin-single-instance` 2.5.5: `RUSTSEC-2026-0724` (zbus 5.19.0,
-fixed in zbus >= 6.9.0) and the unmaintained `RUSTSEC-2026-0370` (zvariant),
-`RUSTSEC-2026-0371` (zbus_names), `RUSTSEC-2026-0372` (zvariant_derive). The latest plugin
-releases (2.5.5 and 3.0.0-alpha.3) still require `zbus ^5.9`, so there is no fixed upgrade yet.
-`cargo audit` now exits 0 locally; any new advisory fails CI.
+Originally `.cargo/audit.toml` ignored four advisories reviewed in §5 (zbus 5.19.0 /
+zvariant 5.15.1 / unmaintained crates). Since 2026-12-30 (see §15) `zbus` is upgraded to
+5.19.2 and `zvariant` to 5.15.2, which fixes `RUSTSEC-2026-0724`, `RUSTSEC-2026-0740` and
+`RUSTSEC-2026-0741`; the config now ignores only the three unmaintained-crate warnings
+(`RUSTSEC-2026-0370` zvariant, `-0371` zbus_names, `-0372` zvariant_derive). The latest plugin
+releases (2.5.5 and 3.0.0-alpha.3) still require `zbus ^5.9`, so those three have no fixed
+upgrade yet. `cargo audit` exits 0 locally; any new advisory fails CI.
 
 ### 11.5 Validation performed
 
@@ -724,3 +725,67 @@ Shipped in **v0.3.0** (`102adbf`, tag `v0.3.0`): the release workflow passed (CI
 NSIS + MSI, Linux AppImage/deb/rpm/pacman source, Arch `.pkg.tar.zst`, release) and published
 the packages plus `SHA256SUMS.txt`; the downloaded NSIS installer hash matches `SHA256SUMS.txt`
 (`57fbd568...4b897`).
+
+## 15. Microphone picker fix (2026-12-30)
+
+Reported issue: changing the microphone in Settings did not change what Kaho recorded; the
+user had to change the Windows default input device instead.
+
+Root causes addressed:
+
+- **Choice was not applied until Save Settings** - the dropdown only updated form state, so
+  selecting a mic and closing/hiding Settings (or testing immediately) kept the old warm
+  stream. The picker now has a `change` handler that calls a new `set_input_device` command
+  (validated, persisted atomically, sends `WorkerCommand::ReloadSettings`) and shows
+  "Microphone applied: ..." next to the dropdown.
+- **Worker did not reopen the microphone on change** - after `warm = None`, the new device was
+  only opened on the next push-to-talk. `ReloadSettings` (and the post-session drain) now
+  reopens the warm stream on the selected device immediately when `input_device` changes, so
+  the very next dictation uses it with no extra startup latency.
+- **Device selection used friendly names** - matching was a case-insensitive substring on the
+  display name, which is ambiguous with duplicate or overlapping names and breaks if Windows
+  renames an endpoint (and `Settings::validate` truncated selectors at 200 chars). cpal's
+  stable `DeviceId` (`wasapi:{...}`, `alsa:...`) is now stored as `input_device`; selection
+  prefers exact id, then exact name (case-insensitive, for legacy settings), then substring
+  (CLI `--device`). `CaptureDeviceInfo` exposes `id`, the UI option values use it, legacy
+  name-based settings resolve to the matching device's id on load, and the validation limit is
+  512 chars.
+- **No visibility when opening the wrong/fallback device** - `open_recorder` now logs the
+  device actually opened (`input device opened: ...`) or the system-default fallback, and
+  `set_input_device` logs the change. `hinglish-bench devices` output still shows names; ids
+  are visible in Settings option values / debug log.
+
+Validation on this Windows machine (release exe + WebView2 CDP + debug log):
+
+- `list_input_devices` returns ids `wasapi:{0.0.1.00000000}.{guid}` and the four real devices.
+- Fresh launch with `input_device: ""`: warm mic opened `Headset (realme Buds Wireless 3)`
+  (system default).
+- Selecting `Microphone (Kreo Owl Audio)` in the Audio & speech dropdown:
+  `Microphone applied: Microphone (Kreo Owl Audio).` immediately; JSON stores its device id;
+  log shows `input device changed: wasapi:{...}` then `input device opened: Microphone (Kreo
+  Owl Audio)` and `warm mic ready after 101 ms (... device=Microphone (Kreo Owl Audio))`.
+- Selecting `Headset (realme Buds Wireless 3)`: log shows `input device opened: Headset (...)`.
+- Selecting `System default`: value `""` saved; log shows `input device changed: system
+  default` and `input device opened: Headset (...)`.
+- Legacy settings with `input_device: "Microphone (Kreo Owl Audio)"`: startup opens Kreo
+  (`warm mic ready ... device=Microphone (Kreo Owl Audio)`) and the UI resolves the dropdown to
+  its stable id.
+- Unit tests: `audio::tests::device_match_prefers_id_then_exact_name_then_substring` (duplicate
+  names, id precedence, legacy names, substring, missing); total tests 70 core + 8 bench + 13
+  src-tauri = **91**. `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked --
+  -D warnings`, `npm run build` pass. Default E2E re-run after the change (PASS).
+
+Not verified on this run: real speech through each physical microphone (only device-open
+identity and level logging are checked; no human speaking test), and Linux/PulseAudio device
+ids (CI compiles/tests the Linux code; backend uses cpal's Linux `DeviceId` the same way).
+
+### 15.1 Dependency audit refresh (2026-12-30)
+
+The advisory database refreshed on 2026-12-29 with two new medium zbus/zvariant DoS advisories
+(`RUSTSEC-2026-0740` zbus 5.19.0, `RUSTSEC-2026-0741` zvariant 5.15.1). `cargo update -p zbus
+--precise 5.19.2` pulled zbus/zbus_macros 5.19.2, zvariant 5.15.2 and zvariant_utils 4.2.1
+(all compatible with `tauri-plugin-single-instance` 2.5.5's `zbus ^5.9`). This also fixes the
+earlier `RUSTSEC-2026-0724` (patched in `^5.19.1`). `.cargo/audit.toml` now ignores only the
+three unmaintained-crate warnings (`RUSTSEC-2026-0370` zvariant, `-0371` zbus_names, `-0372`
+zvariant_derive); `cargo audit` exits 0 with only the non-fatal yanked `field-offset` warning
+reported. Shipped in v0.3.1.

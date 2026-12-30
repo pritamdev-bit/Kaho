@@ -324,6 +324,7 @@ pub fn run() {
             commands::download_model,
             commands::delete_model,
             commands::list_input_devices,
+            commands::set_input_device,
             commands::clear_history,
             commands::quit_app,
             commands::get_platform_info,

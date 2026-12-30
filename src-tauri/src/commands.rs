@@ -345,6 +345,57 @@ pub fn list_input_devices(
     hinglish_core::audio::list_input_devices().map_err(|e| e.to_string())
 }
 
+/// Apply a microphone choice immediately: persist it, clear the worker's warm stream and
+/// reopen the newly selected device. Used when the microphone dropdown changes so users do not
+/// have to remember Save Settings for the picker to take effect.
+#[tauri::command]
+pub fn set_input_device(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<AppState>,
+    device: String,
+) -> Result<Settings, String> {
+    ensure_settings_window(&window)?;
+    let device: String = device.trim().chars().take(512).collect();
+    if !device.is_empty() {
+        let devices = hinglish_core::audio::list_input_devices().map_err(|e| e.to_string())?;
+        let available = devices
+            .iter()
+            .any(|d| d.id == device || d.name.eq_ignore_ascii_case(&device));
+        if !available {
+            return Err(format!("microphone `{device}` is not available"));
+        }
+    }
+    let mut settings = state
+        .settings
+        .lock()
+        .map_err(|_| "settings unavailable".to_string())?
+        .clone();
+    if settings.input_device == device {
+        return Ok(settings);
+    }
+    settings.input_device = device;
+    let settings = settings.validate();
+    settings_io::save_settings(&state.settings_path, &settings)
+        .map_err(|e| format!("failed to save settings: {e}"))?;
+    if let Ok(mut slot) = state.settings.lock() {
+        *slot = settings.clone();
+    }
+    crate::debug::log(&format!(
+        "input device changed: {}",
+        if settings.input_device.is_empty() {
+            "system default".to_string()
+        } else {
+            settings.input_device.clone()
+        }
+    ));
+    crate::send_worker(
+        &app,
+        WorkerCommand::ReloadSettings(Box::new(settings.clone())),
+    );
+    Ok(settings)
+}
+
 #[tauri::command]
 pub fn clear_history(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_settings_window(&window)?;

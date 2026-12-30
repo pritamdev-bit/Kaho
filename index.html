@@ -531,6 +531,16 @@
                   />
                 </label>
               </div>
+              <p class="hint">
+                Choosing a microphone applies immediately (and is saved for next launches). If
+                the selected device is unplugged, Kaho falls back to the system default.
+              </p>
+              <p
+                id="mic-result"
+                class="hint mic-result"
+                role="status"
+                aria-live="polite"
+              ></p>
               <label class="row">
                 <input id="vad" name="vad" type="checkbox" />
                 Reject silence (VAD)

@@ -292,6 +292,8 @@ jobs:
 
           **First run:** Kaho now opens a Getting Started wizard that checks your system, recommends and downloads the right model, and shows how to dictate. Settings now uses a left sidebar with a dedicated Models page and a "Run setup guide again" button.
 
+          **Microphone picker:** selecting a microphone in Settings → Audio & speech now applies immediately (no Save Settings needed) and is stored by stable device id; the worker switches its capture stream to the chosen device right away.
+
           **Silence handling:** the Silero VAD model is now downloaded automatically on first use, and post-decode guards reject silence/noise hallucinations such as "nan" or "ja ja ja".
 
           **Arch:** install `kaho-bin-*.pkg.tar.zst` with `sudo pacman -U`, or build from `Kaho_*_x86_64.tar.gz` + `PKGBUILD` with `makepkg`.

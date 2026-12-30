@@ -44,6 +44,9 @@ impl From<cpal::Error> for AudioError {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CaptureDeviceInfo {
+    /// Stable backend device id (cpal `DeviceId`, e.g. `wasapi:{0.0.1.00000000}.{...}`).
+    /// Empty when the backend could not provide one.
+    pub id: String,
     pub name: String,
     pub is_default: bool,
     pub sample_rate: u32,
@@ -54,6 +57,9 @@ pub struct CaptureDeviceInfo {
 /// List available input devices with their default configuration.
 pub fn list_input_devices() -> Result<Vec<CaptureDeviceInfo>, AudioError> {
     let host = cpal::default_host();
+    let default_id = host
+        .default_input_device()
+        .and_then(|d| d.id().ok().map(|id| id.to_string()));
     let default_name = host.default_input_device().map(|d| d.to_string());
     let mut out = Vec::new();
     let devices = host
@@ -61,6 +67,7 @@ pub fn list_input_devices() -> Result<Vec<CaptureDeviceInfo>, AudioError> {
         .map_err(|e| AudioError::Cpal(e.to_string()))?;
     for device in devices {
         let name = device.to_string();
+        let id = device.id().map(|i| i.to_string()).unwrap_or_default();
         let (sample_rate, channels, sample_format) = match device.default_input_config() {
             Ok(cfg) => (
                 cfg.sample_rate(),
@@ -69,15 +76,68 @@ pub fn list_input_devices() -> Result<Vec<CaptureDeviceInfo>, AudioError> {
             ),
             Err(_) => (0, 0, "unknown".to_string()),
         };
+        let is_default = if id.is_empty() || default_id.as_deref().is_none() {
+            default_name.as_deref() == Some(name.as_str())
+        } else {
+            default_id.as_deref() == Some(id.as_str())
+        };
         out.push(CaptureDeviceInfo {
-            is_default: default_name.as_deref() == Some(name.as_str()),
+            id,
             name,
+            is_default,
             sample_rate,
             channels,
             sample_format,
         });
     }
     Ok(out)
+}
+
+/// Pick the best device index for a saved selector. Selectors can be:
+/// - a stable cpal device id (`wasapi:{...}`, `alsa:...`) - exact match wins;
+/// - a legacy/display name - exact (case-insensitive) match wins;
+/// - a partial name (CLI convenience) - first substring match.
+///
+/// Keeping the rules in one pure function makes duplicate names and substring collisions
+/// deterministic and unit-testable.
+fn best_device_match(devices: &[(String, String)], selector: &str) -> Option<usize> {
+    let selector = selector.trim();
+    if selector.is_empty() {
+        return None;
+    }
+    if let Some(idx) = devices
+        .iter()
+        .position(|(id, _)| !id.is_empty() && id == selector)
+    {
+        return Some(idx);
+    }
+    if let Some(idx) = devices
+        .iter()
+        .position(|(_, name)| name.eq_ignore_ascii_case(selector))
+    {
+        return Some(idx);
+    }
+    let needle = selector.to_lowercase();
+    devices
+        .iter()
+        .position(|(_, name)| name.to_lowercase().contains(&needle))
+}
+
+/// Resolve a saved device selector to an input device, or `None` if no device matches.
+fn resolve_input_device(selector: &str) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    let candidates: Vec<cpal::Device> = host.input_devices().ok()?.collect();
+    let descriptors: Vec<(String, String)> = candidates
+        .iter()
+        .map(|d| {
+            (
+                d.id().map(|i| i.to_string()).unwrap_or_default(),
+                d.to_string(),
+            )
+        })
+        .collect();
+    let index = best_device_match(&descriptors, selector)?;
+    candidates.into_iter().nth(index)
 }
 
 #[derive(Debug, Clone)]
@@ -131,20 +191,9 @@ impl Recorder {
     ) -> Result<Self, AudioError> {
         let max_seconds = max_seconds.max(0.5);
         let host = cpal::default_host();
-        let device = match device_name {
-            Some(needle) => {
-                let needle_lc = needle.to_lowercase();
-                let mut found = None;
-                if let Ok(devices) = host.input_devices() {
-                    for d in devices {
-                        if d.to_string().to_lowercase().contains(&needle_lc) {
-                            found = Some(d);
-                            break;
-                        }
-                    }
-                }
-                found.ok_or_else(|| AudioError::DeviceNotFound(needle.to_string()))?
-            }
+        let device = match device_name.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(selector) => resolve_input_device(selector)
+                .ok_or_else(|| AudioError::DeviceNotFound(selector.to_string()))?,
             None => host
                 .default_input_device()
                 .ok_or(AudioError::NoInputDevice)?,
@@ -621,6 +670,32 @@ mod tests {
     fn resample_16k_is_identity() {
         let input = vec![0.25f32; 1600];
         assert_eq!(resample_to_16k(&input, 16_000).unwrap(), input);
+    }
+
+    #[test]
+    fn device_match_prefers_id_then_exact_name_then_substring() {
+        let devices = vec![
+            (
+                "wasapi:{a}".to_string(),
+                "Microphone (USB Audio)".to_string(),
+            ),
+            ("wasapi:{b}".to_string(), "Microphone (USB)".to_string()),
+            ("wasapi:{c}".to_string(), "Microphone (USB)".to_string()),
+        ];
+        // Stable id picks the exact endpoint even when display names collide or overlap.
+        assert_eq!(best_device_match(&devices, "wasapi:{b}"), Some(1));
+        assert_eq!(best_device_match(&devices, "wasapi:{c}"), Some(2));
+        // Legacy name settings still match exactly (first device with that name).
+        assert_eq!(best_device_match(&devices, "Microphone (USB)"), Some(1));
+        assert_eq!(
+            best_device_match(&devices, "microphone (usb audio)"),
+            Some(0)
+        );
+        // Substring selectors (CLI `--device`) prefer an exact match, then first substring.
+        assert_eq!(best_device_match(&devices, "USB Audio"), Some(0));
+        assert_eq!(best_device_match(&devices, "USB"), Some(0));
+        assert_eq!(best_device_match(&devices, "  "), None);
+        assert_eq!(best_device_match(&devices, "wasapi:{missing}"), None);
     }
 
     #[test]

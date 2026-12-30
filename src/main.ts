@@ -125,17 +125,30 @@ async function refreshDevices(selected?: string) {
   select.appendChild(def);
   for (const d of devices) {
     const opt = document.createElement("option");
-    opt.value = d.name;
-    opt.textContent = `${d.name}${d.is_default ? " (default)" : ""}`;
+    // Prefer cpal's stable device id; fall back to the friendly name only if it is missing.
+    const value = d.id || d.name;
+    opt.value = value;
+    opt.textContent = `${d.name}${d.is_default ? " (system default)" : ""}`;
     select.appendChild(opt);
   }
-  if (current && !devices.some((d) => d.name === current)) {
-    const opt = document.createElement("option");
-    opt.value = current;
-    opt.textContent = `Unavailable: ${current}`;
-    select.appendChild(opt);
+  let resolved = current;
+  if (current) {
+    const match =
+      devices.find((d) => d.id && d.id === current) ??
+      devices.find((d) => d.name === current);
+    if (match) {
+      // Migrate legacy name-based settings to the stable id when possible.
+      resolved = match.id || match.name;
+    } else {
+      const opt = document.createElement("option");
+      opt.value = current;
+      opt.textContent = current.includes(":{")
+        ? "Unavailable (device disconnected)"
+        : `Unavailable: ${current}`;
+      select.appendChild(opt);
+    }
   }
-  select.value = current;
+  select.value = resolved;
 }
 
 function modelOrder(id: string): number {
@@ -560,6 +573,31 @@ $("download-recommended").addEventListener("click", () => {
 
 $("refresh-devices").addEventListener("click", () => {
   void refreshDevices($<HTMLSelectElement>("input-device").value);
+});
+
+// Apply the microphone choice immediately instead of waiting for Save Settings; users expect
+// selecting a mic to take effect for the next dictation.
+$("input-device").addEventListener("change", async () => {
+  const select = $<HTMLSelectElement>("input-device");
+  const status = $("mic-result");
+  const device = select.value;
+  const label =
+    select.selectedOptions[0]?.textContent?.replace(" (system default)", "") ??
+    "System default";
+  select.disabled = true;
+  status.textContent = "Applying microphone…";
+  try {
+    const saved = await invoke<Settings>("set_input_device", { device });
+    if (currentSettings) {
+      currentSettings = { ...currentSettings, input_device: saved.input_device };
+    }
+    status.textContent = `Microphone applied: ${label}.`;
+  } catch (e) {
+    status.textContent = `Could not apply microphone: ${String(e)}`;
+    await refreshDevices(currentSettings?.input_device ?? "");
+  } finally {
+    select.disabled = false;
+  }
 });
 
 $("clear-history").addEventListener("click", async () => {

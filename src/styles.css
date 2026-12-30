@@ -1197,6 +1197,13 @@ body.settings .panel > section:last-child {
   margin-bottom: 0;
 }
 
+.mic-result {
+  min-height: 18px;
+  margin: 0 0 4px;
+  color: var(--silver-70);
+  overflow-wrap: anywhere;
+}
+
 .checkbox-field {
   display: flex;
   flex-direction: column;
