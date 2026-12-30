@@ -906,3 +906,8 @@ looks good.` unchanged; `Chalo kal milte hain.` unchanged; `Maine kal email bhej
 `haan. theek hai.` -> `Haan. Theek hai.`; `Theek hai!` and `Kya kar rahe ho?` unchanged.
 Default E2E (`Kal morning das baje meeting hai.`) still passes because it is a 5-word sentence
 with `hai`.
+
+Shipped in **v0.3.3** (`b9d3aa9`, tag `v0.3.3`): release workflow passed (CI gate, Ubuntu
+AppImage/deb/rpm/pacman, Arch `.pkg.tar.zst`, Windows NSIS+MSI, release). Downloaded NSIS
+installer hash matches `SHA256SUMS.txt` (`400efc7e...788faa`). Local release build default E2E
+PASS (`Kal morning das baje meeting hai.` unchanged).
