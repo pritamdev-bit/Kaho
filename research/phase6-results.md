@@ -849,3 +849,12 @@ Validation:
 
 Note for upgrading from the crashing build: the downloaded models in
 `%APPDATA%\com.hinglish.voiceagent\models` are valid and reused; no re-download is needed.
+
+Shipped in **v0.3.2** (`c7859ff`, tag `v0.3.2`): release workflow passed (CI gate, Ubuntu
+AppImage/deb/rpm/pacman, Arch `.pkg.tar.zst`, Windows NSIS+MSI, release). Verified the
+CI-built Windows binary on the AVX-512-free Ryzen 5 7535HS: downloaded
+`Kaho_0.3.2_x64-setup.exe` (SHA-256 matches `SHA256SUMS.txt`), extracted
+`hinglish-voice-agent.exe` (70,799,360 bytes, version 0.3.2) and launched it against the
+downloaded Apex model with a throwaway settings file: `load_and_warm done`, warm mic ready,
+process still alive (no `0xc000001d` crash). The user's already-downloaded models in
+`%APPDATA%\com.hinglish.voiceagent\models` are reused, so no re-download is needed.
