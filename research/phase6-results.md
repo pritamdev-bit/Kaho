@@ -793,3 +793,59 @@ reported. Shipped in v0.3.1.
 Shipped in **v0.3.1** (`46bf19b`, tag `v0.3.1`): release workflow passed (CI gate, Ubuntu
 AppImage/deb/rpm/pacman, Arch `.pkg.tar.zst`, Windows NSIS+MSI, release). Downloaded NSIS
 installer hash matches `SHA256SUMS.txt` (`ed4c5b10...f1234c`).
+
+## 16. v0.3.1 crash on model load (illegal instruction / AVX-512) - 2026-12-30
+
+Report: after updating and starting the voice-model download, the installed app kept crashing.
+
+Diagnosis from the user's machine:
+
+- `%APPDATA%\com.hinglish.voiceagent\models` contained the downloaded Apex model (874,188,075
+  bytes) and Silero VAD (885,098 bytes); `settings.json` was absent (onboarding never finished).
+- `%LOCALAPPDATA%\CrashDumps` had six `hinglish-voice-agent.exe.*.dmp` files (22:00-22:05).
+  Windows Application log (Event ID 1000): `hinglish-voice-agent.exe` version `0.3.1.0`,
+  exception code **`0xc000001d` (STATUS_ILLEGAL_INSTRUCTION)**, fault offset **`0x9db201`**.
+- `dumpbin /disasm` of the installed v0.3.1 exe at `0x1409DB201`:
+  `vmovups zmm0, zmmword ptr [140D84640h]` - an **AVX-512** instruction. The same function in
+  the local build used `vmovups ymm0, ...` (AVX2). The CPU (AMD Ryzen 5 7535HS, Zen 3) has
+  AVX2/FMA/F16C but **no AVX-512**, so it faults on the first AVX-512 instruction when the
+  worker loads the model after the download completes.
+- Root cause: `vendor/whisper-rs-sys/build.rs` left ggml's `GGML_NATIVE` at its default `ON`.
+  On MSVC, ggml's `FindSIMD.cmake` detects the **build runner's** CPU features; the GitHub
+  Actions `windows-2022` runner used for v0.3.1 exposed AVX-512, so CMake compiled ggml-cpu
+  with `/arch:AVX512`. Local builds on the Zen 3 laptop only ever enabled AVX2, which is why
+  local testing (including the v0.3.0/v0.3.1 onboarding download checks) never crashed.
+
+Fix (`vendor/whisper-rs-sys/build.rs`, local patch):
+
+```rust
+.define("GGML_NATIVE", "OFF")
+.define("GGML_SSE42", "ON")
+.define("GGML_AVX", "ON")
+.define("GGML_AVX2", "ON")
+.define("GGML_BMI2", "ON")
+.define("GGML_AVX_VNNI", "OFF")
+.define("GGML_AVX512", "OFF")
+.define("GGML_AVX512_VBMI", "OFF")
+.define("GGML_AVX512_VNNI", "OFF")
+.define("GGML_AVX512_BF16", "OFF")
+```
+
+This pins the portable x86-64 baseline (AVX2/FMA/F16C/BMI2; Intel Haswell 2013+ / AMD Zen+)
+and makes builds independent of the host/runner CPU. Rust code was already at the default
+x86-64 baseline (no `target-cpu=native` anywhere).
+
+Validation:
+
+- Local rebuild CMake cache: `GGML_NATIVE=OFF`, `GGML_AVX/AVX2/BMI2/SSE42=ON`,
+  `GGML_AVX512*=OFF`; `build.ninja` contains `/arch:AVX2` and no `/arch:AVX512`.
+- Local exe disassembly at the same address now uses `vmovups ymm0` (AVX2).
+- Local exe loads Apex on the Zen 3 machine (`load_and_warm done`, warm mic ready, stays
+  alive); default E2E `scripts/e2e-test.ps1` PASS; 91 tests pass, clippy/fmt/audit clean.
+- CI-built v0.3.2 Windows exe is verified after the release run (see below) by running it on
+  this AVX-512-free laptop and checking the downloaded model loads without crashing.
+- Requirement documented in README: x86-64 CPU with AVX2/FMA/F16C (Intel Haswell 2013+ /
+  AMD Zen+); no AVX-512 needed.
+
+Note for upgrading from the crashing build: the downloaded models in
+`%APPDATA%\com.hinglish.voiceagent\models` are valid and reused; no re-download is needed.

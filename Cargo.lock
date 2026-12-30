@@ -1722,7 +1722,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hinglish-bench"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "hinglish-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "audioadapter-buffers",
  "cpal",
@@ -1755,7 +1755,7 @@ dependencies = [
 
 [[package]]
 name = "hinglish-voice-agent"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "arboard",

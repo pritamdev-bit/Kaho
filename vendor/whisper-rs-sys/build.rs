@@ -187,6 +187,23 @@ fn main() {
         .define("WHISPER_ALL_WARNINGS_3RD_PARTY", "OFF")
         .define("WHISPER_BUILD_TESTS", "OFF")
         .define("WHISPER_BUILD_EXAMPLES", "OFF")
+        // Local patch (Kaho): never let ggml tune the CPU backend for the *build* machine.
+        // ggml defaults to GGML_NATIVE=ON, and its MSVC SIMD detection adds /arch:AVX512 when
+        // the build host (e.g. a GitHub Actions runner) has AVX-512. The resulting binary then
+        // crashes with STATUS_ILLEGAL_INSTRUCTION (0xc000001d) on consumer CPUs without
+        // AVX-512 (e.g. AMD Zen 3) as soon as whisper loads the model. Pin the portable
+        // non-native baseline instead: AVX2/FMA/F16C/BMI2 (Intel Haswell 2013+ / AMD Zen+),
+        // with AVX-512/VNNI/AMX explicitly disabled.
+        .define("GGML_NATIVE", "OFF")
+        .define("GGML_SSE42", "ON")
+        .define("GGML_AVX", "ON")
+        .define("GGML_AVX2", "ON")
+        .define("GGML_BMI2", "ON")
+        .define("GGML_AVX_VNNI", "OFF")
+        .define("GGML_AVX512", "OFF")
+        .define("GGML_AVX512_VBMI", "OFF")
+        .define("GGML_AVX512_VNNI", "OFF")
+        .define("GGML_AVX512_BF16", "OFF")
         .very_verbose(true)
         .pic(true);
 

@@ -156,6 +156,14 @@ research/       Research notes and evidence
 plan.md         Project plan
 ```
 
+## Requirements
+
+- Windows 10/11 x64 or Linux x86_64 (Linux packages built on Ubuntu 24.04 need glibc 2.39+).
+- CPU with AVX2/FMA/F16C (Intel Haswell 2013+ / AMD Zen+). The vulkan releases pin whisper.cpp
+  to the portable AVX2 baseline and disable AVX-512/native tuning, so the same binary works on
+  any AVX2 CPU; a Vulkan-capable GPU is recommended, CPU inference works without one.
+- ~1 GB free disk for the default model, plus ~885 KB for the Silero VAD model.
+
 ## Run the app
 
 ```powershell

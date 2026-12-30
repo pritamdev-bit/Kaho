@@ -294,6 +294,8 @@ jobs:
 
           **Microphone picker:** selecting a microphone in Settings → Audio & speech now applies immediately (no Save Settings needed) and is stored by stable device id; the worker switches its capture stream to the chosen device right away.
 
+          **Crash fix (v0.3.2):** Windows builds crashed with an illegal-instruction error on CPUs without AVX-512 when loading the speech model. whisper.cpp is now built with a pinned portable AVX2 baseline (no native/AVX-512 code generation), so the release binary runs on any AVX2 CPU.
+
           **Silence handling:** the Silero VAD model is now downloaded automatically on first use, and post-decode guards reject silence/noise hallucinations such as "nan" or "ja ja ja".
 
           **Arch:** install `kaho-bin-*.pkg.tar.zst` with `sudo pacman -U`, or build from `Kaho_*_x86_64.tar.gz` + `PKGBUILD` with `makepkg`.
