@@ -100,7 +100,12 @@ uses for your dictation.
   Settings clears the in-memory undo buffer immediately.
 - **Output options** — Output: Roman Hinglish (default) or Devanagari (keeps the model's raw
   script; use `large-v3-turbo-q8_0` for Devanagari). Capitalize and Punctuation toggles apply
-  to the final text.
+  to the final text. With Punctuation on, a trailing full stop is dropped for short fragments
+  (1–3 words, e.g. `Haan.` → `Haan`, `Theek hai.` → `Theek hai`) and single incomplete
+  sentences with no finite verb/copula (e.g. `Kal morning 10 baje meeting.` → `Kal morning 10
+  baje meeting`); complete sentences (`Kal morning das baje meeting hai.`), multi-sentence
+  dictations, and `?`/`!` keep their punctuation. Punctuation off still strips all
+  `. , ! ? ; :`.
 - **Microphone picker & VAD threshold** — choose an input device under Settings → Audio &
   speech; the choice applies immediately (no Save Settings needed), is stored as the stable
   cpal device id so duplicate/similar device names cannot collide, and the worker closes its
@@ -206,7 +211,7 @@ npm run build           # builds dist/ (settings + pill pages)
 | Microphone | System default | Falls back to default if the device is missing |
 | VAD threshold | `0.5` | 0.1–0.9; higher = stricter |
 | Voice activity detection | on | Rejects silence |
-| Capitalize / Punctuation | on / on | Applied to the final text |
+| Capitalize / Punctuation | on / on | Applied to final text; smart trailing full stop (dropped for 1–3 word fragments and incomplete single sentences, kept for complete/multi-sentence text) |
 | Injection mode | `type` | `type` or `paste` |
 | Paste delay | `250` ms | 50–2000 ms; wait before restoring clipboard |
 | Per-app overrides | empty | `app.exe = paste` or `app.exe = type`, one per line |
@@ -239,7 +244,7 @@ hindi = Hindi
 ## Automated tests
 
 ```powershell
-# Unit/integration tests: core (70), bench (8), src-tauri (13) = 91 tests
+# Unit/integration tests: core (74), bench (8), src-tauri (13) = 95 tests
 cargo test --release --workspace
 
 # Full GUI path without speaking: launches a WinForms text box, starts the app with

@@ -858,3 +858,51 @@ CI-built Windows binary on the AVX-512-free Ryzen 5 7535HS: downloaded
 downloaded Apex model with a throwaway settings file: `load_and_warm done`, warm mic ready,
 process still alive (no `0xc000001d` crash). The user's already-downloaded models in
 `%APPDATA%\com.hinglish.voiceagent\models` are reused, so no re-download is needed.
+
+## 17. Fragment-aware trailing full stops (2026-12-31)
+
+Request: do not add a full stop (`.`) for 2-3 word utterances or incomplete sentences, while
+keeping the existing punctuation for complete sentences and multi-sentence dictations.
+
+Problem: whisper/Apex frequently emits a trailing period even for short phrases and fragments
+(`Haan.`, `Theek hai.`, `Kal morning 10 baje meeting.`). `format::finalize_text` previously
+passed punctuation through unchanged when Punctuation was on.
+
+Implementation (`crates/core/src/format.rs`, `trim_fragment_period`):
+
+- Only a single trailing `.` is considered (closing quotes/brackets/whitespace after it are
+  preserved; ellipses are left intact). `?`, `!`, Devanagari danda `।` and internal punctuation
+  are never touched.
+- Any internal sentence boundary (`. `, `!`, `?`, `।`) means two or more sentences, so the
+  text is returned unchanged (current punctuation kept).
+- Otherwise word tokens are counted and checked for completeness:
+  - 1-3 words: always drop the trailing period (`Haan.` -> `Haan`, `Theek hai.` -> `Theek
+    hai`, `Thank you.` -> `Thank you`). Closing quote stays balanced (`"theek hai."` ->
+    `"theek hai"`).
+  - 4+ words: keep the period only when the single sentence looks complete - it contains a
+    Hinglish copula/auxiliary/finite verb (e.g. `hai`, `hain`, `tha`, `chahiye`, `karta`,
+    `jayega`, `karo`, `bheja`, `dekha`, ...), an English auxiliary/contraction (`is/will/can/
+    let's/doesn't/...`), an English imperative first word (`Open ...`, `Please send ...` -
+    `please` is a subject marker), an English subject + lexical verb, or a determiner + linking
+    verb (`The report looks good.`). Otherwise the period is dropped (`Kal morning 10 baje
+    meeting.`, `Mera naam Pritam Mandal.`, `Mujhe kal office jana.`, `Yeh mera monthly
+    report.`). Hinglish infinitives (`jana`, `aana`, `bolna`, ...) are deliberately not
+    complete; ambiguous particles/nouns (`ki`, `do`, `na`, `ne`, `se`, `the`) are excluded
+    from the verb markers.
+- Punctuation off still runs `strip_punctuation` first, unchanged. Capitalisation runs after
+  the period decision, so sentence-start capitals are unaffected.
+- Heuristic limitation: Hinglish completeness is a lightweight lexicon/morphology heuristic,
+  not a parser. A valid 4+ word single sentence lacking every listed verb/aux pattern may lose
+  its final period; multi-sentence text and questions/exclamations are never affected.
+
+Validation: 7 format tests (4 new: short fragments, complete sentences, multi-sentence/other
+marks, punctuation-off; existing tests updated for the smart period), 95 tests total (74 core +
+8 bench + 13 src-tauri); clippy `-D warnings`, fmt and `npm run build` pass. Examples covered:
+`Haan.` -> `Haan`; `Theek hai.` -> `Theek hai`; `Kal milte hain.` -> `Kal milte hain`; `Kal
+morning 10 baje meeting.` -> `Kal morning 10 baje meeting`; `Mera naam Pritam Mandal.` ->
+`Mera naam Pritam Mandal`; `Yeh mera monthly report.` -> `Yeh mera monthly report`; `Kal
+morning das baje meeting hai.` unchanged; `Please send me the report.` unchanged; `The report
+looks good.` unchanged; `Chalo kal milte hain.` unchanged; `Maine kal email bheja.` unchanged;
+`haan. theek hai.` -> `Haan. Theek hai.`; `Theek hai!` and `Kya kar rahe ho?` unchanged.
+Default E2E (`Kal morning das baje meeting hai.`) still passes because it is a 5-word sentence
+with `hai`.

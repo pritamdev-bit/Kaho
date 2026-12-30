@@ -296,6 +296,8 @@ jobs:
 
           **Crash fix (v0.3.2):** Windows builds crashed with an illegal-instruction error on CPUs without AVX-512 when loading the speech model. whisper.cpp is now built with a pinned portable AVX2 baseline (no native/AVX-512 code generation), so the release binary runs on any AVX2 CPU.
 
+          **Smart full stops (v0.3.3):** with Punctuation on, short fragments (1-3 words) and incomplete single sentences no longer get a trailing full stop; complete sentences, multi-sentence dictations, and `?`/`!` keep their punctuation.
+
           **Silence handling:** the Silero VAD model is now downloaded automatically on first use, and post-decode guards reject silence/noise hallucinations such as "nan" or "ja ja ja".
 
           **Arch:** install `kaho-bin-*.pkg.tar.zst` with `sudo pacman -U`, or build from `Kaho_*_x86_64.tar.gz` + `PKGBUILD` with `makepkg`.
